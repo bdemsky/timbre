@@ -1,0 +1,13 @@
+{
+  "settings": {
+    "steps": 120, "balance": 12, "local_keys": 0, "speakers": 1,
+    "width": 100, "crossfeed": 0, "spatial": 0, "bypass": 0, "reference": 0,
+    "class_ab": 0, "dre": 1, "brightness": 25, "filter": 0
+  },
+  "listening": {"mode": 0, "strength": 0, "trim_tenths": 0, "eq": 100, "depth": 0, "room": 0},
+  "slots": {
+    "USER1": {"name": "DRY", "renderer": [1, 1, 0, 30, 100, 100, 100]},
+    "USER2": {"name": "SPKR 30", "renderer": [1, 3, 100, 30, 100, 100, 100]},
+    "USER3": {"name": "PANO 3D", "renderer": [1, 11, 100, 30, 100, 100, 100]}
+  }
+}

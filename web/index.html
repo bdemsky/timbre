@@ -1,0 +1,169 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timbre · USB controller</title><style>__STYLE__</style>
+</head>
+<body class="offline"><header><strong><svg width="33" height="32" viewBox="0 0 33 32" aria-hidden="true">
+<path d="M3 13v6m6-12v18m7-22v26m7-20v14m7-10v6" stroke="#83ecc9" stroke-width="4" stroke-linecap="round"/></svg>Timbre</strong>
+<span id="access">OFFLINE</span><a id="flashLink" href="flash.html">Flash firmware</a><button id="connect" class="apply">Connect DAC</button><button id="refresh" hidden>Refresh</button></header>
+<main>
+<div class="row title"><h1>Sound control</h1><small role="status" id="state">No device connected</small></div>
+<section id="classReturn" hidden><h2>USB audio mode</h2>
+<p id="classState" role="status"></p><button id="classCancel">Stop checking</button></section>
+<section id="welcome" class="dark">
+<svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true" id="wave"></svg>
+<small>SNOWSKY MELODY</small>
+<h2>Connect your DAC</h2>
+<p id="welcomeText">Plug it in and click the button. The first time, your browser asks you to choose the DAC. After that, this page connects by itself.</p>
+<button id="connectNow" class="apply">Connect DAC</button>
+<p class="help">On a phone, or if your browser cannot use USB: <button id="soundUse">control by sound</button></p>
+<p class="help">New here? Your DAC needs the Timbre firmware first. <a href="flash.html">Flash firmware</a></p>
+</section>
+<section id="soundNote" class="note" hidden>
+<p id="noHID" hidden><b>This browser does not support WebHID.</b> Everything here works by sound, except volume, installing firmware and the USB class. Use Chrome or Edge on a computer for those.</p>
+<p data-help="Control by sound">Changes are sent to the DAC as sound. This page shows what you sent. To see what the DAC is using, read it.</p>
+<p data-help="Read from DAC"><button id="soundRead">Read from DAC</button> <button id="soundAgain" class="apply" hidden></button> <button id="soundStop" hidden>Stop sending</button></p>
+<p id="soundOld" hidden><b>This DAC has older firmware.</b> The greyed out controls need the newest one. Install it from a computer with Chrome or Edge.</p>
+<details><summary>Nothing changes, or music pauses?</summary>
+<ul><li>Plug the DAC into this device and choose it as the audio output.</li><li>Check that sound comes out of the DAC, and turn the device volume to at least a quarter.</li>
+<li>On an iPhone, turn silent mode off.</li>
+<li>Send the change again, or try a stronger signal: <select id="soundLevel" aria-label="Signal strength"><option value="0.05">Normal</option><option value="0.12">Strong</option></select></li>
+<li>On iPhone, another Safari tab that played sound or video can make every page pause your music. Close those tabs, swipe Safari away in the app switcher, then open this page again.</li></ul></details>
+</section>
+<section class="dark" id="summary" hidden>
+<div class="row"><h2 id="device"></h2><small id="version" class="tech"></small></div>
+<div class="metrics" id="transport"></div>
+<div id="runtime" class="row tech"></div></section>
+<nav id="jump" hidden aria-label="Quick actions">
+<button id="quickEQ">Equalizer</button><button id="quickProfiles">Profiles</button>
+<button id="quickSpatial">Soundstage</button><button id="quickVolume">Output</button>
+<button id="quickMeters" class="tech">Meters</button>
+</nav>
+<div id="micBanner" hidden><div class="row"><strong id="micState"></strong><button id="micStop">Disable microphone</button></div></div>
+<p id="notice" role="alert" hidden></p>
+<section id="autoeq">
+<div class="row"><h2 data-help="Equalizer">Equalizer</h2><small>10 bands</small></div>
+<div id="eqBody">
+<div class="row" id="eqTools">
+<button id="eqImportOpen" class="apply">Import AutoEQ</button>
+<div class="row" id="eqSource" hidden><label>Load from <select id="eqFrom"></select></label><button id="eqLoad">Load</button></div>
+<button id="eqExport" disabled>Export .txt ↓</button>
+</div>
+<div class="importGrid">
+<div id="eqDesigner">
+<div class="row"><label data-help="Preamp">Preamp (dB) <input id="eqGain" type="number" min="-60" max="0" step="0.01" required value="0"></label>
+<button id="eqFlat">Start flat</button></div>
+<div id="eqBands"></div>
+<div class="row"><button id="eqAdd">+ Add band</button><small id="eqCount"></small></div>
+</div>
+<div id="eqChart">
+<div class="row"><strong>EQ curve</strong><label>Sample rate <select id="eqRate"></select></label></div>
+<div id="eqPlot"></div>
+<div id="eqLegend"></div>
+<p id="eqStatus" role="status"></p>
+<p class="help" id="eqGuide">Drag a numbered point to change its frequency and gain. The preamp lowers automatically to make room for boosts. The export includes it.</p>
+</div></div>
+<div class="row" id="eqSend"><label>Save to <select id="eqSlot" disabled></select></label>
+<button class="apply" id="eqApply" disabled>Save EQ</button></div>
+<details id="options" hidden><summary>Rename or listen after saving</summary>
+<label>New name <input id="eqRename" maxlength="8" placeholder="Keep name"></label>
+<label><input id="eqActivate" type="checkbox"> Switch to this profile and turn EQ on</label></details>
+<p id="eqTarget" aria-live="polite"></p>
+<details><summary data-help="Create a three-profile listening set">Create a three-profile listening set</summary>
+<p>Start each slot at −3 dB with the same EQ. This creates a new backup with default device preferences. Your DAC stays unchanged.</p>
+<label><input type="checkbox" id="setMatch"> Match levels at 48 kHz by reducing louder profiles</label>
+<div class="row"><label>Start with <select id="setStart">
+<option value="USER1">USER1 · Dry</option><option value="USER2">USER2 · 30° speakers</option>
+<option value="USER3">USER3 · Panorama 3D</option></select></label>
+<button id="setSave" disabled>Download three profiles</button></div>
+<p class="help" id="setStatus" role="status">Import a parametric EQ above. The measured effects support 44.1 through 96 kHz.</p>
+</details></div>
+</section>
+<dialog id="eqImport" aria-labelledby="eqImportTitle">
+<h2 id="eqImportTitle" data-help="Import AutoEQ">Import AutoEQ</h2>
+<p>Open or paste a parametric EQ from AutoEQ. The filters go into the equalizer, where you can adjust them before saving.</p>
+<label class="fileButton">↑ &nbsp;Open .txt file<input id="eqFile" type="file" accept=".txt,text/plain"></label>
+<label for="eqText">Or paste filters</label>
+<textarea id="eqText" rows="6" maxlength="65536" spellcheck="false" aria-describedby="eqImportStatus" placeholder="Preamp: -5 dB&#10;Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1"></textarea>
+<details id="targetPanel">
+<summary data-help="Match another headphone">Match another headphone</summary>
+<p>Use two AutoEQ files made for the same reference and measurement setup. This builds one combined correction. Leave other headphone correction off.</p>
+<label>Headphones you wear<input id="targetSource" type="file" accept=".txt,text/plain"></label>
+<label>Headphones to emulate<input id="targetGoal" type="file" accept=".txt,text/plain"></label>
+<label><input type="checkbox" id="targetFit"> Allow a ten-band approximation</label>
+<button id="targetPreview">Combine</button>
+<p role="status" id="targetStatus"></p>
+</details>
+<div class="row"><button id="eqExample">Try an example</button><button id="eqClear">Clear</button></div>
+<p id="eqImportStatus" role="status"></p>
+<div class="row"><button id="eqUse" class="apply" disabled>Use these filters</button><button id="eqCancel">Cancel</button></div>
+</dialog>
+<section id="arrange"><details><summary data-help="Arrange profiles for the DAC buttons">Arrange profiles for the DAC buttons</summary>
+<p>Choose a backup for device preferences. Add other backups to mix and match slots. Everything stays on this computer.</p>
+<div class="row"><label>Base backup <input id="baseProfile" type="file" accept=".json"></label>
+<label>Additional backups <input id="extraProfiles" type="file" accept=".json" multiple disabled></label></div>
+<div id="arrangeBoard" hidden>
+<p id="arrangePrefs"></p>
+<div id="arrangeSlots"></div>
+<p>Tap both buttons to advance from USER1 to USER2 to USER3 and back. “Use editor EQ” replaces only the filters and preamp with the equalizer above.</p>
+<div class="row"><label>Start with <select id="arrangeStart"><option>USER1</option><option>USER2</option><option>USER3</option></select></label>
+<button id="arrangeSave">Download arranged profiles</button></div>
+</div><p id="arrangeStatus" class="help" role="status"></p>
+</details></section>
+<div id="content" hidden>
+
+<div class="columns">
+<section id="banks"><div class="row"><h2 data-help="Profiles">Profiles</h2><button id="backup" hidden>Back up all slots ↓</button><small id="active"></small></div>
+<nav aria-label="Inspect profile" id="slots"></nav>
+<div id="profile"></div>
+<p id="result" role="status" aria-live="polite"></p>
+<div id="editor" hidden></div>
+<details id="profileTools"><summary>Compare, restore &amp; manage profiles</summary>
+<details id="buttonGuide"><summary>Switch profiles with the DAC buttons</summary>
+<p>After Timbre connects, press both buttons together for about a quarter second, then release. Each press advances one slot and turns EQ bypass off. The indicator flashes the new slot number if enabled.</p>
+<p>To follow button changes, click Show technical details at the bottom of the page and then Watch meters, or click Refresh for a new snapshot. The tabs above let you inspect a different slot without activating it. Power cycling restores the startup configuration.</p>
+<table><tr><th>Gesture</th><th>Action</th></tr>
+<tr><td>Tap + or −</td><td>Volume up or down</td></tr>
+<tr><td>Hold + or − for 0.65 s</td><td>Next or previous track</td></tr>
+<tr><td>Tap both</td><td>USER1 → USER2 → USER3 → USER1</td></tr>
+<tr><td>Hold both for 1 s</td><td>Dry</td></tr>
+<tr><td>Hold both for 1.5 s or more</td><td>Cycle Dry, 30° speakers and Panorama 3D</td></tr>
+<tr><td>Headset volume buttons</td><td>Volume up or down (not on Apple-style headsets)</td></tr>
+<tr><td>Headset center button</td><td>Tap once to play or pause, twice for next, three times for previous</td></tr></table>
+<p>These gestures apply to the paired Timbre firmware. Holding both buttons while plugging in enters recovery.</p></details>
+<details id="bankDifferences"></details>
+<details id="match" hidden><summary data-help="Match profile levels">Match profile levels</summary>
+<p>Compare all three slots at 48 kHz. Timbre reduces louder profiles to match the quietest one. Files stay in this tab and never play. Equal signal energy can still sound different in volume.
+</p>
+<label><input id="firmwareMatch" type="checkbox" checked> Include firmware DSP, spatial effects and limiter checks</label>
+<div class="row"><label>48 kHz stereo PCM16 WAV · up to 10 MiB<input id="matchFile" type="file" accept=".wav,audio/wav"></label>
+<button id="flatMatch">Use built-in reference</button></div>
+<p id="matchSource">Built-in reference · 48 kHz</p>
+<p id="estimate" role="status"></p><button id="applyMatch">Review trims</button></details>
+<details id="compare" hidden><summary data-help="Compare or restore a backup">Compare or restore a backup</summary>
+<label>Profile backup <input id="compareFile" type="file" accept=".json"></label>
+<p id="comparison" role="status">Reads all three slots. Comparison is read only.</p>
+<button id="restore" hidden>Restore to device memory</button></details>
+<details id="defaults" hidden><summary data-help="Reset all settings">Reset all settings</summary><p>Clears all three profiles and restores the default settings<span id="resetLasts"> until power off</span>. <span class="usbOnly">Pause and mute first. Current settings will download as a backup before reset.</span><span class="soundOnly">Volume stays the same. Back up first if you want to keep the current settings.</span></p><button id="resetAll">Review reset</button></details></details></section>
+<section id="monitor" class="tech"><div class="row"><h2>Signal</h2><button id="watch" hidden>Watch meters</button></div>
+<div id="levels" aria-live="off"></div><small id="sampled"></small><h2>Converters</h2><div id="chips"></div><h2>Stream health</h2><div id="health"></div></section>
+</div><section class="tech"><div class="row"><h2>Diagnostics</h2><button id="save">Save JSON ↓</button></div>
+<div class="row"><button id="stack">Check stack while idle</button>
+<p id="stackStatus" role="status"></p></div>
+<details><summary>View snapshot</summary><pre id="raw"></pre></details></section></div>
+
+<section class="tech library"><details><summary>Device support</summary><div id="limits"></div></details></section>
+<section><details><summary>Compare two profile backups</summary>
+<p>Choose JSON backups from before and after an update. Checks all three slots and shared preferences locally. No DAC needed.</p>
+<div class="fields">
+<label>Before <input type="file" id="backupBefore" accept=".json,application/json"></label>
+<label>After <input type="file" id="backupAfter" accept=".json,application/json"></label>
+</div>
+<button id="diffBackups" disabled>Compare files</button>
+<p id="backupResult" role="status"></p></details></section>
+<p id="techRow" hidden><button id="techToggle" aria-pressed="false">Show technical details</button></p>
+<footer>Timbre · Works offline once loaded · <a href="https://github.com/bdemsky/timbre">Source, guides and license</a>
+<details><summary>Apache License 2.0</summary><pre>__LICENSE__</pre></details></footer>
+<dialog id="help" aria-labelledby="helpTitle"><h2 id="helpTitle"></h2><p id="helpText"></p><button id="helpClose" class="apply">Close</button></dialog>
+</main><!--client--></body></html>

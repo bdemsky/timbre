@@ -1,0 +1,6 @@
+build/
+firmware/build/
+__pycache__/
+.pytest_cache/
+.DS_Store
+*.json.tmp

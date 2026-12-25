@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timbre · Flash firmware</title><style>__STYLE__</style></head>
+<body><header><strong>Timbre</strong><a href="index.html">← Sound controls</a></header>
+<main><div class="row title"><h1>Flash firmware</h1></div>
+<p>Install or update Timbre, or go back to the original firmware. Read the <a href="https://github.com/bdemsky/timbre/blob/main/docs/INSTALL.md">installation guide</a> first.</p>
+<p id="noHID" class="note" hidden><b>This browser cannot flash the DAC.</b> Flashing needs WebHID, which this browser does not support. Open this page in Chrome or Edge on a computer. You can still use the <a href="index.html">sound controls</a> here.</p>
+<section id="install">
+<p class="danger"><b>This can permanently break your DAC.</b> Timbre is unofficial and comes with no warranty. If the installation fails or power is lost, the DAC may never start again. FiiO did not make or approve it, and installing it may void your warranty. You do this at your own risk, and nobody involved in Timbre will repair or replace it.</p>
+<ul><li>Only for the FiiO SNOWSKY Melody.</li><li>Take headphones off your ears and disconnect speakers.</li>
+<li>Stop all audio. Connect the DAC directly to the computer, not through a hub.</li><li>Use Chrome or Edge on a computer that will not sleep or run out of battery.</li></ul>
+<div class="fields"><label>What to do <select id="installMode"><option value="check">Back up only, change nothing</option>
+<option value="timbre">Install Timbre</option><option value="keep">Update Timbre and keep my profiles</option><option value="file">Restore a backup or install a file</option></select></label>
+<label>The DAC now runs <select id="installSource"><option value="stock">Original FiiO firmware</option><option value="timbre">Timbre</option>
+<option value="rom">Already in update mode</option><option value="rescue">Already in update mode, repair with my backup</option></select></label>
+<label id="installFileRow" hidden>Backup or firmware file <input type="file" id="installFile" accept=".bin"></label></div>
+<label><input type="checkbox" id="installAccept"> I understand that this can destroy my DAC and that I accept the risk.</label>
+<div class="installRow"><button id="installPrepare" disabled>1. Restart the DAC</button><button id="installRun" class="apply" disabled>2. Continue</button></div>
+<progress id="installBar" max="1" value="0" hidden></progress><p id="installStatus" role="status" aria-live="polite"></p>
+</section>
+<footer>Timbre · Works offline once loaded · <a href="https://github.com/bdemsky/timbre">Source, guides and license</a>
+<details><summary>Apache License 2.0</summary><pre>__LICENSE__</pre></details></footer>
+</main><!--client--></body></html>

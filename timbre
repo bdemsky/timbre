@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Timbre command line tool. Run "make cli" once first.
+# File names you give are relative to the folder you are in.
+TIMBRE_CWD=$PWD
+export TIMBRE_CWD
+cd "$(dirname "$0")" || exit 1
+exec python3 -m host.timbre "$@"
