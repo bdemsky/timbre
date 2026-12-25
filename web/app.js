@@ -1193,8 +1193,15 @@ el('connect').onclick=async()=>{
   if(connection) return allowDraftReset('Disconnect')?detach():undefined;
   issue('');
   try {
-    const filters=classReturn ? vendorFilters.filter(f=>f.productId===classPID(classReturn.expected)) : vendorFilters;
-    const devices=(await navigator.hid.requestDevice({filters})).filter(isTimbre);
+    const filters=classReturn ? vendorFilters.filter(f=>f.productId===classPID(classReturn.expected)) : dacFilters;
+    const picked=await navigator.hid.requestDevice({filters}), devices=picked.filter(isTimbre);
+    if(picked.length && !devices.length) {
+      issue('This DAC does not run Timbre yet. ');
+      const link=node('a','Install it on the Flash firmware page.');
+      link.href='flash.html';
+      el('notice').append(link);
+      return;
+    }
     requireOK(devices.length===1,'Select one DAC running Timbre.');
     await refresh(devices[0]);
   } catch(e) { issue(e.message); }

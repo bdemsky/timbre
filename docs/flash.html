@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-JzOiet4chQqQAq9xnnmvSsJEu0Jtk8uDqt3pObbGT4k='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-I/FoffHTIFT/Y4auRRFxGNB0lkEnPZSTci0zbFwnrJQ='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Timbre · Flash firmware</title><style>/* SPDX-License-Identifier: Apache-2.0 */
 *{box-sizing:border-box}
 body{margin:0;background:#f2f4ef;color:#172d29;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -1472,6 +1472,9 @@ const listeningFields=['mode','strength','trim_tenths','eq','depth','room'];
 const unpackFields=(fields,a,start)=>Object.fromEntries(fields.map((k,i)=>[k,a[start+i]]));
 const vendorUsage = {vendorId:0x2972,productId:0x0126,usagePage:0xff00,usage:1};
 const vendorFilters=[vendorUsage,{...vendorUsage,productId:0x0127}];
+// Any firmware on this DAC, so that Chrome's list is not empty before Timbre
+// is installed.
+const dacFilters=vendorFilters.map(({vendorId,productId})=>({vendorId,productId}));
 function isTimbre(d) {
   return d.vendorId===vendorUsage.vendorId && vendorFilters.some(f=>d.productId===f.productId) &&
     d.collections.some(c=>
@@ -3316,7 +3319,11 @@ async function detach() {
 // Reuse the permission given on the sound page. Otherwise ask.
 async function connectTimbre() {
   let list=(await navigator.hid.getDevices()).filter(isTimbre);
-  if(list.length!==1) list=(await navigator.hid.requestDevice({filters:vendorFilters})).filter(isTimbre);
+  if(list.length!==1) {
+    const picked=await navigator.hid.requestDevice({filters:dacFilters});
+    list=picked.filter(isTimbre);
+    requireOK(!picked.length || list.length,'This DAC does not run Timbre. Choose Original FiiO firmware under “The DAC now runs”, then press button 1 again.');
+  }
   requireOK(list.length===1,'Select one DAC running Timbre.');
   if(!list[0].opened) await list[0].open();
   connection=new TimbreLink(list[0]);

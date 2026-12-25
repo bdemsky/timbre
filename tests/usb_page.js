@@ -92,6 +92,21 @@ const steps=`{
     await link.begin();
     ok((await Promise.all(watching)).join()==='stop here,stop here' && order.length===5,'order '+order);
   },
+  async 'a DAC with the original firmware is sent to the installer'() {
+    if(connection) await detach();
+    const hid=Object.getPrototypeOf(navigator).hid, ask=hid.requestDevice;
+    let filters;
+    hid.requestDevice=async o=>{filters=o.filters;
+      return [{vendorId:0x2972,productId:0x0126,collections:[{usagePage:12,usage:1,inputReports:[],outputReports:[{reportId:0x4b,items:[]}]}]}];};
+    el('connect').click();
+    await until(()=>!el('notice').hidden,'no notice');
+    ok(filters.length===2 && filters.every(f=>f.usagePage===undefined),'hidden from the list');
+    ok(el('notice').querySelector('a')?.getAttribute('href')==='flash.html' && !connection,'link');
+    hid.requestDevice=async()=>[];
+    el('connect').click();
+    await until(()=>el('notice').textContent.includes('Select one'),'nothing chosen');
+    hid.requestDevice=ask;issue('');
+  },
   async 'the digital output is off until asked for'() {
     const link=await attach(), usb=Object.create(TimbreLink.prototype), sent=[];
     let on=0, streaming=0;

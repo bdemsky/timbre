@@ -299,6 +299,9 @@ const listeningFields=['mode','strength','trim_tenths','eq','depth','room'];
 const unpackFields=(fields,a,start)=>Object.fromEntries(fields.map((k,i)=>[k,a[start+i]]));
 const vendorUsage = {vendorId:0x2972,productId:0x0126,usagePage:0xff00,usage:1};
 const vendorFilters=[vendorUsage,{...vendorUsage,productId:0x0127}];
+// Any firmware on this DAC, so that Chrome's list is not empty before Timbre
+// is installed.
+const dacFilters=vendorFilters.map(({vendorId,productId})=>({vendorId,productId}));
 function isTimbre(d) {
   return d.vendorId===vendorUsage.vendorId && vendorFilters.some(f=>d.productId===f.productId) &&
     d.collections.some(c=>
