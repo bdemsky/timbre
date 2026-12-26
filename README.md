@@ -31,6 +31,7 @@ Everything tried on real hardware was tried on a single DAC, with Chrome on macO
 | **Going back to the original FiiO firmware** | **Simulated only** |
 | Command line: reading and changing settings, backup, restore, factory reset, save | Worked on a real DAC, macOS |
 | DSD64 and DSD128 | Test tones played on both headphone jacks |
+| Control from an iPhone, in Safari and from the home screen, including Read from DAC | Worked on a real DAC |
 | **Digital output (S/PDIF)** | **Never tried with a receiver** |
 | Windows and Linux | Not tested |
 

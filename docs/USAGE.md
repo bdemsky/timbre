@@ -75,7 +75,7 @@ You can put Timbre on your home screen. It then opens like an app, with its own 
 
 **Computer:** in Chrome or Edge, use the install button in the address bar.
 
-The app updates itself when you open it online. If you still see the older version, close it and open it once more. The browser may ask for the microphone again in the app. If **Read from DAC** does not work there, open the page in the browser instead. To remove the app, delete its icon as you would for any other app.
+The app updates itself when you open it online. If you still see the older version, close it and open it once more. Everything works as it does in the browser, including **Read from DAC**, which may ask for the microphone again. This was tried on an iPhone. To remove the app, delete its icon as you would for any other app.
 
 ## iPhone and other browsers
 
