@@ -20,6 +20,11 @@ struct timbre_health {
     uint16_t pair_count;
     uint32_t pair_reg;
 };
+/* One profile as in a settings record. */
+struct timbre_kept {
+    uint8_t wire[PROFILE_BYTES], name[8], listen[6], bank[7], tuning[24];
+};
+enum { VERSION_MAJOR = 0, VERSION_MINOR = 2, VERSION_PATCH = 2 };
 struct timbre_editor {
     const struct timbre_health *health;
     const struct timbre_storage *storage;
@@ -58,6 +63,10 @@ struct timbre_editor {
     uint8_t mic_gain;
     bool mic_off, class_one, coax;
 };
+/* The selected slot is what plays, and edits change it at once. This is the
+ * same profile as it was last loaded or saved. Loading a profile puts it back
+ * first. Outside the editor, so that packet code keeps its short offsets. */
+extern struct timbre_kept timbre_saved;
 /* High range is 6 dB louder. Start that much lower, so the first sound
  * without a host volume is never louder than in Low. A range still to be
  * changed keeps its level in timbre_range, so count the one before it. */
@@ -106,6 +115,16 @@ static inline bool timbre_slot_current(const struct timbre_runtime *r, unsigned 
 void timbre_editor_defaults(struct timbre_editor *);
 /* The same preferences, keeping live state, volume and mute. */
 void timbre_editor_reset(struct timbre_editor *);
+void timbre_profile_copy(struct timbre_kept *, const struct timbre_editor *,
+                         const struct timbre_runtime *, unsigned slot);
+/* What plays counts as saved from now on. */
+void timbre_keep(const struct timbre_editor *, const struct timbre_runtime *);
+/* What plays differs from the profile it was loaded from. */
+bool timbre_changed(const struct timbre_editor *, const struct timbre_runtime *);
+/* Play a saved profile. Changes that were not saved are gone. */
+bool timbre_load(struct timbre_editor *, struct timbre_runtime *, unsigned slot);
+/* Save what plays as this profile and go on with it. The name stays. */
+bool timbre_store(struct timbre_editor *, struct timbre_runtime *, unsigned slot);
 /* Only after frame, session, slot and revision validation. Caller supplies
  * a zeroed response payload. Invalid values do not mutate preferences. */
 enum profile_status timbre_edit(struct timbre_editor *, struct timbre_runtime *, const uint8_t *,

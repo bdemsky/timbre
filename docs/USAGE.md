@@ -6,19 +6,22 @@ There is one [Timbre page](https://bdemsky.github.io/timbre/) for every browser.
 
 In Chrome or Edge, click **Connect DAC** and pick the DAC. After the first time, the page connects by itself when you open it or plug in the DAC. Close any other program that controls the DAC.
 
-Click **?** next to a feature for a short explanation. Meters and diagnostics are hidden until you click **Show technical details** at the bottom of the page.
+Click **?** next to a feature for a short explanation. The page shows what the DAC is using right now. Every click takes effect at once, and a colored button is the one in use. If the DAC changes by itself, for example because you pressed its buttons, the page follows.
+
+Meters and diagnostics are hidden until you click **Show technical details** at the bottom of the page.
 
 ## Volume
 
-The DAC follows the volume of your computer or phone. If your device sets none, Timbre starts quietly at −40 dB, not muted. If you hear little, turn the volume up on your device. **Always start low and turn up slowly.**
+The DAC follows the volume of your computer or phone. If your device sets none, Timbre starts quietly at −40 dB, not muted. If you hear little, turn the volume up on your device. **Always start low and turn up slowly.** If a change on the page would play much louder, the page lowers the volume first and says so. By sound it cannot do that, so it asks you.
 
-**Requested range**, under **Output & device preferences**, sets how strongly the DAC can drive headphones. **High** can play up to 6 dB louder than **Low**. Switching keeps the loudness about the same: the DAC lowers its own level and presses volume keys on your device to match, so its volume slider moves and you gain room above. The sound pauses for a moment. If your volume was already near the top, turn it down once to make room. The range goes back to Low when the DAC loses power.
+**Output range** sets how strongly the DAC can drive headphones. **High** can play up to 6 dB louder than **Low**. Switching keeps the loudness about the same: the DAC lowers its own level and presses volume keys on your device to match, so its volume slider moves and you gain room above. The sound pauses for a moment. If your volume was already near the top, turn it down once to make room. The range is kept after unplugging, like the other settings.
 
 ## Equalizer
 
-- **Edit:** drag a numbered point on the curve to change its frequency and gain, or type the numbers. You can use up to 10 bands. The preamp lowers automatically to make room for boosts.
+- **Edit:** drag a numbered point on the curve to change its frequency and gain, or type the numbers. You hear the change when you let go. You can use up to 10 bands. The preamp lowers automatically to make room for boosts.
 - **Import AutoEQ:** open or paste a parametric EQ file for your headphones from [AutoEQ](https://github.com/jaakkopasanen/AutoEq).
-- **Load** copies the EQ from a profile into the editor. **Save EQ** stores it in the profile you choose.
+- **Off** plays the music without your bands. They stay, so you can switch back and forth to compare.
+- **EQ presets** such as Jazz or Rock play on top of your own EQ, so a headphone correction keeps working. The line in the graph shows both together. Presets only lower parts of the sound, so they play a little quieter. Loading a profile turns the preset off. Above 192 kHz a preset plays only if your EQ has seven bands or fewer.
 
 One EQ works at every sample rate.
 
@@ -26,7 +29,7 @@ One EQ works at every sample rate.
 
 ## Soundstage
 
-Pick an effect, then press the **Use** button below the choices. It applies to the profile you are viewing. **Off** plays the recording as it is, with your EQ.
+Click an effect to hear it. **Off** plays the recording as it is, with your EQ.
 
 | Group | Choices | Works up to |
 |---|---|---|
@@ -34,17 +37,25 @@ Pick an effect, then press the **Use** button below the choices. It applies to t
 | Speakers in front of you | Close 15°, Normal 30°, Far apart 75° | 96 kHz |
 | Speakers in a room | Studio, Front, Room, Deep, Panorama, Panorama 3D, XL | 96 kHz |
 
-Start with **Natural**, **Normal · 30°** or **Panorama 3D**. Everyone hears these differently, so try a few with music you know. Above the listed sample rate you hear plain stereo with your EQ. **Lab effects** holds 27 more experiments.
+Start with **Natural**, **Normal · 30°** or **Panorama 3D**. Everyone hears these differently, so try a few with music you know. Above the listed sample rate you hear plain stereo with your EQ. **Lab effects** holds 26 more experiments.
 
 ## Profiles
 
-USER1, USER2 and USER3 each hold an EQ and a soundstage. Click one to view it, and **Activate** to hear it. **Back up all slots** saves all three to a file, which you can load later under **Compare, restore & manage profiles**.
+The DAC holds three profiles. Each has a name, an EQ and a soundstage. Volume, output and device settings and the EQ preset are shared by all three.
+
+- **Load** plays a profile as it was last saved.
+- **Save** stores what is playing in that profile. Saving into another profile leaves the one you came from as it was.
+- **changed** next to a profile means that what you hear differs from what is saved in it. **Load** on the same profile takes you back.
+
+To set one up, load a profile, import your headphone EQ, pick a soundstage, listen, then press **Save**.
+
+**Back up everything** saves all three to a file. **Compare or restore a backup** loads them again.
 
 ## Keep your settings
 
-Changes are active immediately. **The DAC saves them by itself about ten seconds after audio stops**, and starts with them the next time you plug it in. If you unplug it sooner, you lose the latest changes. It waits for as long as an app keeps the audio connection open, even in silence.
+**The DAC remembers what is playing by itself, about ten seconds after audio stops**, and continues with it the next time you plug it in. That includes changes you have not saved in a profile, which are still marked as changed. If you unplug it sooner, you lose the latest changes. It waits for as long as an app keeps the audio connection open, even in silence.
 
-Everything is saved except volume and mute. The DAC always starts unmuted at a low volume.
+Everything is kept except volume and mute. The DAC always starts unmuted at a low volume.
 
 To protect its memory, the DAC writes at most once a minute, and only if something changed. It keeps two copies, each with a checksum. If power fails while it writes, it uses the previous copy.
 
@@ -71,7 +82,7 @@ Most changes take about two seconds to send. A ten-band EQ takes 13 seconds and 
 |---|---|
 | Tap + or − | Volume |
 | Hold + or − | Next or previous track |
-| Tap both together | Next profile, EQ on |
+| Tap both together | Load the next profile |
 | Hold both for 0.6 to 1.5 seconds | Soundstage off |
 | Hold both for longer | Next soundstage: Off, Normal 30° or Panorama 3D |
 
@@ -106,7 +117,7 @@ DSD256 and native DSD without DoP are not supported.
 The DAC can send S/PDIF from the 3.5 mm jack through a coaxial adapter. It is off by default.
 
 1. Stop playback and unplug headphones from the 3.5 mm jack. The DAC cannot tell them from an adapter.
-2. Open **Digital output** on the page and choose **Turn on**, or run `timbre spdif on --yes`.
+2. Open **Digital output** on the page and choose **On**, or run `timbre spdif on --yes`.
 3. Connect the adapter and start playback at 44.1 or 48 kHz first. Many receivers do not accept more than 192 kHz.
 
 EQ, soundstage and volume apply, so turn the DAC's volume up for full level. The headphone outputs keep playing. DSD is not sent. While this is on, the DAC does not look for a headset microphone. The setting is saved like the others. If you test it, please report what happened.

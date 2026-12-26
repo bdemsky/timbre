@@ -425,6 +425,7 @@ bool spv_editor(struct spv_usb *d, const struct timbre_storage *storage,
                                        .brightness = 25,
                                        .dre = true};
     timbre_editor_defaults(&d->editor);
+    enum settings_result loaded = SETTINGS_EMPTY;
 #ifdef SAVED_RECORD
     const struct timbre_storage defaults = {.context = (void *)(uintptr_t)d->bus.saved,
                                             .read = factory_read, .owned = factory_owned};
@@ -438,6 +439,7 @@ bool spv_editor(struct spv_usb *d, const struct timbre_storage *storage,
         u->service.session.editor = &d->editor;
         enum settings_result result =
             settings_load(storage, settings, &u->service.session, &d->app.runtime);
+        loaded = result;
         u->service.session.editor = NULL;
         if (result == SETTINGS_OK) {
             d->editor.selected = settings->slot;
@@ -455,6 +457,8 @@ bool spv_editor(struct spv_usb *d, const struct timbre_storage *storage,
         else
             return false;
     }
+    if (loaded != SETTINGS_OK)
+        timbre_keep(&d->editor, &d->app.runtime);
     u->service.editor = &d->editor;
     return true;
 }

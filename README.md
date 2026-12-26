@@ -11,9 +11,9 @@ Independent firmware for the **FiiO SNOWSKY Melody** USB headphone DAC, with a c
 
 ## What you get
 
-- **Equalizer** with up to 10 bands. Drag points on a curve, type numbers, or import an AutoEQ file.
+- **Equalizer** with up to 10 bands. Drag points on a curve, type numbers, or import an AutoEQ file for your headphones. Presets such as Jazz and Rock play on top of it.
 - **Soundstage** effects that make headphones sound wider, or more like speakers in front of you.
-- **Three profiles**, each with its own EQ and soundstage. Switch between them with the buttons on the DAC.
+- **Three profiles**, each with its own EQ and soundstage. Load and save them on the page, or step through them with the buttons on the DAC.
 - **Headset microphone**, on whenever a wired headset is plugged in, with a filter of our own that is flat to 20 kHz at 48 kHz.
 - **DAC buttons** for volume, tracks and profiles. The center button on a wired headset plays, pauses and skips.
 - **Phone control.** Browsers without USB access, such as those on an iPhone, send changes to the DAC as short, quiet, high-pitched tones.
@@ -27,11 +27,10 @@ Everything tried on real hardware was tried on a single DAC, with Chrome on macO
 | | Status |
 |---|---|
 | Backing up a DAC and updating Timbre from the page | Worked on a real DAC |
-| **First installation over the original FiiO firmware** | **Simulated only** |
+| First installation over the original FiiO firmware V1.3.0 from the page | Worked once, on a real DAC |
 | **Going back to the original FiiO firmware** | **Simulated only** |
 | Command line: reading and changing settings, backup, restore, factory reset, save | Worked on a real DAC, macOS |
 | DSD64 and DSD128 | Test tones played on both headphone jacks |
-| **This exact firmware file** | **Passes the automated tests, not yet run on a DAC.** The results above come from slightly older builds. |
 | **Digital output (S/PDIF)** | **Never tried with a receiver** |
 | Windows and Linux | Not tested |
 
@@ -41,14 +40,14 @@ The EQ, soundstage, phone control and installer code also have automated tests t
 
 1. Read the [installation guide](docs/INSTALL.md). It explains the risks and how to make a backup first.
 2. Open the **[Timbre page](https://bdemsky.github.io/timbre/)** in Chrome or Edge on a computer and click **Flash firmware**.
-3. When Timbre is installed, go back to the main page and click **Connect DAC**. Import an EQ, then pick a soundstage.
+3. When Timbre is installed, go back to the main page and click **Connect DAC**. Import an EQ, pick a soundstage, then press **Save**.
 4. On an iPhone, plug in the DAC and open the same page in Safari.
 
 The [user guide](docs/USAGE.md) covers the rest. The page needs no internet once it is open, and it does not send your settings anywhere. To keep a copy, download [index.html](docs/index.html) and [flash.html](docs/flash.html) into one folder.
 
 ## Limits
 
-- **Changes are saved about ten seconds after audio stops.** If you unplug the DAC sooner, you lose them. Volume is not saved.
+- **The DAC remembers changes about ten seconds after audio stops.** If you unplug the DAC sooner, you lose them. Volume is not saved.
 - **From a phone you can change almost everything.** Installing firmware and changing the USB class need Chrome or Edge on a computer. Volume stays with the phone.
 - Volume buttons work on some wired headsets only.
 - It works on the SNOWSKY Melody and no other DAC. The page can only replace original firmware version 1.3.0.

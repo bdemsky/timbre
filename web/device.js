@@ -213,6 +213,16 @@ function validateEQ(raw) {
 const rendererNames=['off','dry','direct15','direct30','direct75','studio','room','panorama',
   'deep','front','xl','panorama3d','natural','wide','expansive',
   ...Array.from({length:24},(_,k)=>'lab'+String(k+1).padStart(2,'0')),'classic','split','virtual'];
+// The filters an EQ preset adds after the user's bands, as in the firmware.
+const genreBands=[[],
+  [['PK',578,0.44,-1.86],['PK',4266,0.6,-1.16],['PK',36,0.88,-2.06]],
+  [['LSC',927,0.69,-0.55],['PK',6809,0.82,-0.8],['PK',289,0.47,-1.7]],
+  [['PK',36,0.88,-1.66],['PK',441,0.45,-2.64],['HSC',7229,0.3,-1.57]],
+  [['PK',478,0.3,-4.07],['PK',3198,0.52,-1.07],['HSC',13720,1.2,-0.46]],
+  [['LSC',9799,1.2,-0.8],['PK',285,0.6,-1.58],['HSC',2493,0.64,-1.85]],
+  [['LSC',390,0.38,-1.45],['PK',3687,0.42,-1.64],['HSC',25,0.79,-1.76]],
+  [['LSC',9707,1.2,-1.55],['PK',532,0.33,-3.7],['HSC',9562,0.49,-4.24]]
+].map(g=>g.map(([kind,hz,q,db])=>({kind,hz,q,db})));
 const genreNames=['USER EQ','Jazz','Pop','Rock','Dance','R&B','Classic','Hip-hop'];
 function readGenre(g){
   requireOK((g[36]===0 || g[36]===genreNames.length-1) && g[35]<=g[36] &&
@@ -273,17 +283,6 @@ function converterReport(h){
   health.converter_status=status;
   return health;
 }
-function volumeStep(loss,steps){
-  requireOK([60,120].includes(steps) && Number.isInteger(loss) && loss>=0 && loss<=254,
-    'Invalid volume resolution or level.');
-  const unit=120/steps;
-  return loss<=120 && loss%unit===0 ? steps-loss/unit : null;
-}
-function stepLoss(step,steps){
-  requireOK([60,120].includes(steps) && Number.isInteger(step) && step>=0 && step<=steps,
-    'Invalid volume step.');
-  return (steps-step)*(120/steps);
-}
 function prefBytes(key,value,steps){
   const i=preferenceBits[key];
   requireOK(Object.hasOwn(preferenceBits,key) && Number.isInteger(value) && value>=0 &&
@@ -318,7 +317,7 @@ function liveDSP(d){
   const [version,bands,flags,mode]=d.slice(56,60);
   if(!version && !bands && !flags && !mode) return null;
   const measured=!!(flags&1);
-  requireOK(version===1 && bands<=10 && !(flags&128) && mode<rendererNames.length &&
+  requireOK(version===1 && bands<=13 && !(flags&128) && mode<rendererNames.length &&
     !(measured && flags&6) && (!mode || measured) && (d[27] || !(bands || flags || mode)),
     'Invalid live DSP report.');
   if(!d[27]) return null;
@@ -350,9 +349,6 @@ function canRequestROM(h,d) {
 }
 // Capability 32: the DAC saves its settings by itself. Every firmware that
 // this page can reach by sound is expected to.
-const savesSettings=snapshot=>!!(snapshot?.discovery?.sound || snapshot?.discovery?.capabilities&32);
-const changesLast=snapshot=>savesSettings(snapshot)?'The DAC saves changes after audio has stopped for about ten seconds.':
-  'Changes last until power off.';
 const journalStates=[null,'saved','pending','failed','held'];
 const journalReasons=[null,'waiting until audio is idle','flash error','unknown contents in both banks',
   'started without saved settings','saving disabled in this build'];
@@ -615,7 +611,32 @@ class TimbreLink {
       'Microphone stop not confirmed.');
     return actual;
   }
-  async snapshot() {
+  // What plays and whether it was saved. With a slot, save it there. Null
+  // from firmware without separate saved profiles.
+  async keep(slot=null,revision=null) {
+    revision??=word(await this.ask(6,slot||1),20);
+    let a;
+    try { a=await this.ask(15,slot||1,revision,0,[2,75,69,69,80,Number(slot!==null)]); }
+    catch(e) { if(e.message==='Invalid value') return null; throw e; }
+    requireOK(a[26]===1 && a[27]<=1 && a[28]>=1 && a[28]<=3);
+    return {changed:!!a[27],selected:a[28],timbre:[...a.slice(29,32)].join('.')};
+  }
+  // A short look, to notice the buttons on the DAC and the volume.
+  async glance() {
+    while(this.watching) await this.watching;
+    const reading=(async()=>{
+      await this.begin(true);
+      const s=await this.ask(6), rev=word(s,20), prefs=await this.ask(13,1,rev), g=await this.ask(16,1,rev);
+      const selected=prefs[26], revision=selected===1?rev:word(await this.ask(6,selected),20);
+      const r=await this.ask(21,selected,revision), kept=await this.keep(null,rev);
+      return {selected,revision,rate:word(s,34),host_loss:prefs[27],host_muted:!!prefs[28],genre:readGenre(g),
+        bypass:g[33],soundstage:rendererNames[r[27]],changed:kept?.changed ?? null};
+    })();
+    this.watching=reading.catch(()=>{});
+    try { return await reading; } finally { this.watching=null; }
+  }
+  // After an edit the diagnostics of an earlier snapshot are good enough.
+  async snapshot(earlier=null) {
     const discovery=await this.begin(), profiles={};
     for(let i=1;i<=3;i++) profiles['USER'+i]=await this.profile(i);
     const d=await this.ask(6), rev=word(d,20);
@@ -650,8 +671,12 @@ class TimbreLink {
       health.frames=word(meters,26); health.running=!!meters[47];health.pending=!!meters[48];
       health.phase=['cold','control','preparing','digital','draining','inhibited'][meters[49]];
       health.failure=meters[50]?'Fault '+meters[50]:'none';
+      const kept=await this.keep(null,rev);
+      health.changed=kept?.changed ?? null;
+      discovery.timbre=kept?.timbre ?? null;
     }
     const result={discovery,health,settings,profiles,diagnostics:{}};
+    if(earlier) return {...result,diagnostics:earlier.diagnostics};
     const page=async n=>(await this.ask(24,1,0,n,[],true))?.slice(26,60);
     if(!(this.caps&16)) {
       const first=await page(90);
@@ -855,7 +880,7 @@ class TimbreLink {
         previous.requested_gain_db===now.requested_gain_db,'Microphone state changed. Refresh first.');
       const payload=gain?[77,71,76,value/-1.5]:[77,73,67,+value];
       const ack=captureReport(await this.ask(27,1,now.epoch,0,payload));
-      const next=await this.snapshot();
+      const next=await this.snapshot(before);
       requireOK([ack,next.health.microphone].every(m=>m && m.requested===(gain?now.requested:value) &&
         m.requested_gain_db===(gain?value:now.requested_gain_db)),'Microphone readback mismatch.');
       return next;
@@ -886,6 +911,7 @@ class TimbreLink {
       for(let k=0;k<(raw[6]?3:2);++k) await this.ask(3,slot,rev,k,raw.slice(k*34,k*34+34));
       await this.ask(4,slot,rev);
     } else if(command==='select') await this.ask(12,slot,rev);
+    else if(command==='save') requireOK(await this.keep(slot,rev),'This needs newer DAC firmware.');
     else if(command==='renderer') {
       requireOK(['selected','strength','trim_tenths','direct','early','late'].every(
         k=>live.renderer[k]===old.renderer[k]),'Renderer changed. Refresh first.');
@@ -932,10 +958,12 @@ class TimbreLink {
       }
       await this.ask(16,1,rev,0,[mask&255,mask>>8,...Array(index).fill(0),setting]);
     } else throw Error('Unsupported edit');
-    const after=await this.snapshot(), bank=after.profiles[slotName], r=bank.renderer;
-    let ok=bank.revision===rev+(raw?1:0);
+    const after=await this.snapshot(before), bank=after.profiles[slotName], r=bank.renderer;
+    // Load and Save can replace profiles.
+    let ok=command==='select' || command==='save' || bank.revision===rev+(raw?1:0);
     if(raw) ok=ok && same(raw,bank.wire);
     if(command==='select') ok=ok && after.settings.selected===slot && !after.settings.bypass && !after.health.genre;
+    if(command==='save') ok=ok && after.settings.selected===slot && !after.health.changed;
     if(command==='genre') ok=ok && after.health.genre===value && !after.settings.bypass &&
       after.settings.selected===before.settings.selected && after.health.host_loss===before.health.host_loss &&
       after.health.host_muted===before.health.host_muted;
@@ -945,7 +973,7 @@ class TimbreLink {
       if(command==='gain') ok=ok && after.health.gain===value &&
         after.health.range_mask===before.health.range_mask;
       if(command==='filter') ok=ok && after.health.filter===value;
-      ok=ok && after.health.host_muted===(command==='mute' || before.health.host_muted) &&
+      ok=ok && after.health.host_muted===before.health.host_muted &&
         after.health.host_loss===(command==='loss'?value:before.health.host_loss) &&
         ['brightness','dre','class_ab'].every(k=>after.settings[k]===(command===k?value:before.settings[k]));
     }
@@ -1152,14 +1180,14 @@ function startupRecord(snapshot) {
     p.set(text.encode(slot.name),q);
     const listening=listeningFields.map(k=>slot.listening[k]);
     const [mode,strength,trim,...levels]=listening;
-    requireOK(range(mode,14) && (mode!==4 || i===2) && range(trim,120) &&
+    requireOK(range(mode,14) && range(trim,120) &&
       [strength,...levels].every(n=>range(n,100) && n%20===0) &&
       (mode<=1)===(strength===0) && (mode<12 || strength===100),'Invalid listening preset.');
     p.set(listening,q+8);
     const r=slot.renderer, id=rendererNames.indexOf(r.selected);
     requireOK(id>=0,'Unknown renderer.');
     if(id) {
-      requireOK(r.bank===1 && (id!==14 || i===2) && range(r.trim_tenths,120) &&
+      requireOK(r.bank===1 && range(r.trim_tenths,120) &&
         [r.direct,r.early,r.late].every(n=>range(n,100)) && range(r.strength,100) &&
         r.strength%20===0 && (id===1)===(r.strength===0) &&
         (id===1 || (id>=5 && id<15) || r.strength===100),'Invalid renderer.');
@@ -1317,6 +1345,9 @@ async function planRestore(text,before){
   }
   requireOK(!(changes.includes('settings.steps') && saved.settings.steps===60 && before.health.host_loss%2),
     'Set volume to a whole dB first.');
+  // The DAC holds edits to the profile that plays until they are saved.
+  const playing=userSlots[before.settings.selected-1];
+  if(before.health.changed!=null && (before.health.changed || ops.some(op=>op[1]===playing))) ops.push(['save',playing,null]);
   const select=changes.includes('selected_slot') || !!before.health.genre;
   if(select) ops.push(['select',saved.selected_slot,null]);
   for(const key of globals){
@@ -1375,8 +1406,6 @@ async function arrangeProfiles(base, choices, start) {
   for(const [i,{source,slot,name,eqText}] of choices.entries()){
     requireOK(userSlots.includes(slot),'Unknown source slot.');
     const bank=structuredClone(source.profiles[slot]);
-    requireOK(i===2 || (bank.listening.mode!==4 && bank.renderer.selected!=='expansive'),
-              'Expansive requires USER3.');
     requireOK(typeof name==='string' && /^[ -~]{1,8}$/.test(name) && name.trim(),
               'Use 1–8 printable ASCII characters for '+userSlots[i]+'.');
     bank.name=name.toUpperCase();

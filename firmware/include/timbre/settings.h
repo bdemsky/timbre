@@ -28,9 +28,12 @@ enum settings_result { SETTINGS_OK, SETTINGS_EMPTY, SETTINGS_INVALID, SETTINGS_I
  * counts as a change. Otherwise the caller has encoded the banks first. */
 bool settings_same(uint8_t *record, const struct timbre_profiles *, const struct timbre_editor *,
                    const struct timbre_runtime *, bool banks);
-/* The current settings without checksum or seal, for reply.h. */
+/* The current settings without checksum or seal. LIVE has what plays in its
+ * slot. FLASH also has the saved version of a changed profile. SAVED has that
+ * version alone. Only FLASH can give an OMS5 record. */
+enum settings_view { SETTINGS_LIVE, SETTINGS_FLASH, SETTINGS_SAVED };
 void settings_snapshot(uint8_t record[SETTINGS_BYTES], const struct timbre_profiles *,
-                       const struct timbre_editor *, const struct timbre_runtime *);
+                       const struct timbre_editor *, const struct timbre_runtime *, enum settings_view);
 /* One 34-byte page of the current settings as a complete record, generation 1.
  * Lets an updater carry over every field without knowing them. */
 enum { SETTINGS_PAGES=(SETTINGS_BYTES+33)/34 };

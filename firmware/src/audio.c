@@ -46,7 +46,7 @@ static bool range(float x, float low, float high)
 
 bool timbre_profile_valid(const struct timbre_profile *p)
 {
-    if (!p || !timbre_scene_valid(&p->scene) || p->count > TIMBRE_BANDS || !range(p->preamp_db, -60, 0) ||
+    if (!p || !timbre_scene_valid(&p->scene) || p->count > TIMBRE_BANDS || p->genre > TIMBRE_GENRES || !range(p->preamp_db, -60, 0) ||
         !range(p->crossfeed, 0, 0.5f))
         return false;
     for (unsigned i = 0; i < p->count; ++i) {
@@ -76,16 +76,20 @@ static bool supported(uint32_t hz)
     }
 }
 
-static bool design_eq(struct timbre_audio *,const struct timbre_profile *);
+static void replace_eq(struct timbre_audio *,const struct timbre_profile *);
+static bool same_correction(const struct timbre_audio *a,const struct timbre_profile *p)
+{
+    return a->correction.enabled==p->eq && a->correction.genre==p->genre &&
+        (!p->eq || (a->correction.count==p->count && a->correction.preamp_db==p->preamp_db &&
+                    !memcmp(a->correction.bands,p->bands,p->count*sizeof *p->bands)));
+}
 static void remember_correction(struct timbre_audio *a,const struct timbre_profile *p)
 {
     a->correction.enabled=p->eq;
-    if (p->eq) {
-        a->correction.preamp_db=p->preamp_db;
-        a->correction.count=p->count;
-        memcpy(a->correction.bands,p->bands,p->count*sizeof *p->bands);
-    }
-    a->correction_valid=true;
+    a->correction.genre=p->genre;
+    a->correction.preamp_db=p->preamp_db;
+    a->correction.count=p->count;
+    memcpy(a->correction.bands,p->bands,p->count*sizeof *p->bands);
 }
 
 bool timbre_audio_open(struct timbre_audio *a, uint32_t rate, unsigned bits,
@@ -94,14 +98,15 @@ bool timbre_audio_open(struct timbre_audio *a, uint32_t rate, unsigned bits,
     if (!a || !supported(rate) || (bits != 16 && bits != 24 && bits != 32) || !timbre_profile_valid(p))
         return false;
     /* Queue and delay samples are unreachable until refilled. */
-    memset((unsigned char *)a+offsetof(struct timbre_audio,filters),0,sizeof *a - offsetof(struct timbre_audio,filters));
+    memset(a,0,offsetof(struct timbre_audio,space));
+    memset(a->filters,0,sizeof *a - offsetof(struct timbre_audio,filters));
     if (!space_open(&a->space,&p->scene,rate)) return false;
     a->rate = rate;
     a->bytes = bits / 8;
     a->muted = true;
     a->attenuation = TIMBRE_START_LOSS;
-    if (!design_eq(a,p)) return false;
-    remember_correction(a,p);
+    while (!timbre_eq_prepare(a,p)) {}
+    replace_eq(a,p);
     return true;
 }
 
@@ -110,90 +115,137 @@ bool timbre_eq_fade(struct timbre_audio *a,const struct timbre_profile *p)
     if (!a || !a->space.measured || a->fade_left || !timbre_profile_valid(p) ||
         (a->rate!=44100 && a->rate!=48000 && a->rate!=88200 && a->rate!=96000))
         return false;
+    while (!timbre_eq_prepare(a,p)) {}
     /* Same rate throughout a live edit. A cache hit avoids all filter
-     * design, leaves both channels' history in place and costs no RAM
-     * beyond the outgoing bank already reserved for genuine changes. */
-    if (a->correction_valid && a->correction.enabled==p->eq &&
-        (!p->eq || (a->correction.count==p->count && a->correction.preamp_db==p->preamp_db &&
-                    !memcmp(a->correction.bands,p->bands,p->count*sizeof *p->bands)))) {
+     * design and leaves both channels' history in place. */
+    if (a->correction_valid) {
         a->crossfeed=p->spatial ? p->crossfeed : 0;
         return true;
     }
-    a->correction_valid=false;
-    a->previous_count=(uint16_t)a->count;
-    a->previous_preamp=a->preamp;
-    const size_t bytes=a->count*sizeof *a->filters;
-    memcpy(a->outgoing,a->filters,bytes);
-    if (!design_eq(a,p)) return false;
     /* Renderer changes often keep the same headphone correction. Compare
      * the actual cascade after bypass and zero-gain removal. The six
      * coefficients precede the state, and twice_g derives from a and b.
      * A matching cascade must keep its integrators, including bass tails. */
-    if (a->count==a->previous_count && a->preamp==a->previous_preamp) {
+    if (a->count==a->plan.count && a->preamp==a->plan.preamp) {
         unsigned i=0;
         while (i<a->count && !memcmp(a->filters+i,a->outgoing+i,
                                      offsetof(struct timbre_filter,s1))) ++i;
         if (i==a->count) {
-            memcpy(a->filters,a->outgoing,bytes);
-            remember_correction(a,p);
+            a->crossfeed=p->spatial ? p->crossfeed : 0;
+            a->eq_bypassed=a->plan.bypassed;
+            a->plan.step=0;
+            a->correction_valid=true;
             return true;
         }
     }
+    a->previous_count=(uint16_t)a->count;
+    a->previous_preamp=a->preamp;
+    replace_eq(a,p);
     a->fade_left=a->rate/50;
     return true;
 }
 
-static bool design_eq(struct timbre_audio *a,const struct timbre_profile *p)
+#ifdef __riscv
+#define SETUP __attribute__((noinline, section(".text.session_setup")))
+#else
+#define SETUP
+#endif
+/* Original Timbre tunings. They only cut, so a preset needs no headroom. */
+static const struct timbre_band GENRES[TIMBRE_GENRES][TIMBRE_GENRE_BANDS] = {
+    {{578, 0.44f, -1.86f, TIMBRE_PEAK}, {4266, 0.6f, -1.16f, TIMBRE_PEAK}, {36, 0.88f, -2.06f, TIMBRE_PEAK}},
+    {{927, 0.69f, -0.55f, TIMBRE_LOW_SHELF}, {6809, 0.82f, -0.8f, TIMBRE_PEAK}, {289, 0.47f, -1.7f, TIMBRE_PEAK}},
+    {{36, 0.88f, -1.66f, TIMBRE_PEAK}, {441, 0.45f, -2.64f, TIMBRE_PEAK}, {7229, 0.3f, -1.57f, TIMBRE_HIGH_SHELF}},
+    {{478, 0.3f, -4.07f, TIMBRE_PEAK}, {3198, 0.52f, -1.07f, TIMBRE_PEAK}, {13720, 1.2f, -0.46f, TIMBRE_HIGH_SHELF}},
+    {{9799, 1.2f, -0.8f, TIMBRE_LOW_SHELF}, {285, 0.6f, -1.58f, TIMBRE_PEAK}, {2493, 0.64f, -1.85f, TIMBRE_HIGH_SHELF}},
+    {{390, 0.38f, -1.45f, TIMBRE_LOW_SHELF}, {3687, 0.42f, -1.64f, TIMBRE_PEAK}, {25, 0.79f, -1.76f, TIMBRE_HIGH_SHELF}},
+    {{9707, 1.2f, -1.55f, TIMBRE_LOW_SHELF}, {532, 0.33f, -3.7f, TIMBRE_PEAK}, {9562, 0.49f, -4.24f, TIMBRE_HIGH_SHELF}}
+};
+
+/* Trapezoidal state-variable peak filter. Mix bandpass into dry.
+ * At center the bandpass gain is 1/k, so the peak gain is A squared. */
+SETUP static void design_band(struct timbre_audio *a,struct timbre_band band)
 {
-    uint32_t rate=a->rate;
-    a->count=0;
-    a->leading_peaks=0;
-    a->eq_bypassed=false;
-    a->preamp = 1;
-    a->crossfeed = p->spatial ? p->crossfeed : 0;
-    if (!p->eq)
-        return true;
-    /* Rate-dependent filter bypass must preserve the selected headroom. */
-    a->preamp = power10(p->preamp_db / 20);
-    for (unsigned i = 0; i < p->count; ++i)
-        if (2 * p->bands[i].hz >= (float)rate) {
-            a->eq_bypassed = true;
-            return true;
-        }
-    /* Trapezoidal state-variable peak filter. Mix bandpass into dry.
-     * At center the bandpass gain is 1/k, so the peak gain is A squared. */
-    for (unsigned i = 0; i < p->count; ++i) {
-        struct timbre_band band = p->bands[i];
-        if (band.db == 0)
-            continue;
-        float A = power10(band.db / 40);
-        float g = warp(band.hz, (float)rate);
-        float k = 1 / (band.q * A);
-        float dry=1, low_mix=0, mix=k*(A*A-1);
-        if (band.shape!=TIMBRE_PEAK) {
-            /* Move the poles by sqrt(A) and interpolate the desired
-             * high-frequency, band and DC numerator coefficients. */
-            bool high=band.shape==TIMBRE_HIGH_SHELF;
-            float root=power10(band.db/80);
-            g=high ? g*root : g/root;
-            k=1/band.q;
-            dry=high ? A*A : 1;
-            mix=k*(A-dry);
-            low_mix=(high ? 1 : A*A)-dry;
-        }
-        float d = 1 + g*(g+k);
-        if (band.shape==TIMBRE_PEAK && a->leading_peaks==a->count)
-            ++a->leading_peaks;
-        struct timbre_filter *f = &a->filters[a->count++];
-        *f = (struct timbre_filter){
-            .a = (float)(1/d), .b = (float)(g/d), .c = (float)(g*g/d),
-            .mix=mix, .dry=dry, .low_mix=low_mix
-        };
-        /* Cache the block integrator coefficient at profile design time.
-         * Use the rounded coefficients, just as the span kernels did. */
-        f->twice_g = (2*f->b)/f->a;
+    if (band.db == 0)
+        return;
+    float A = power10(band.db / 40);
+    float g = warp(band.hz, (float)a->rate);
+    float k = 1 / (band.q * A);
+    float dry=1, low_mix=0, mix=k*(A*A-1);
+    if (band.shape!=TIMBRE_PEAK) {
+        /* Move the poles by sqrt(A) and interpolate the desired
+         * high-frequency, band and DC numerator coefficients. */
+        bool high=band.shape==TIMBRE_HIGH_SHELF;
+        float root=power10(band.db/80);
+        g=high ? g*root : g/root;
+        k=1/band.q;
+        dry=high ? A*A : 1;
+        mix=k*(A-dry);
+        low_mix=(high ? 1 : A*A)-dry;
     }
+    float d = 1 + g*(g+k);
+    if (band.shape==TIMBRE_PEAK && a->plan.leading_peaks==a->plan.count)
+        ++a->plan.leading_peaks;
+    struct timbre_filter *f = &a->outgoing[a->plan.count++];
+    *f = (struct timbre_filter){
+        .a = (float)(1/d), .b = (float)(g/d), .c = (float)(g*g/d),
+        .mix=mix, .dry=dry, .low_mix=low_mix
+    };
+    /* Cache the block integrator coefficient at profile design time.
+     * Use the rounded coefficients, just as the span kernels did. */
+    f->twice_g = (2*f->b)/f->a;
+}
+
+bool timbre_eq_prepare(struct timbre_audio *a,const struct timbre_profile *p)
+{
+    bool same=same_correction(a,p);
+    if (same && (a->correction_valid || (a->plan.step && a->plan.ready))) return true;
+    if (!same || !a->plan.step) {
+        remember_correction(a,p);
+        a->correction_valid=false;
+        a->plan.step=1;
+        a->plan.count=a->plan.leading_peaks=0;
+        a->plan.ready=a->plan.bypassed=false;
+        a->plan.preamp=1;
+        if (p->eq) {
+            /* Rate-dependent filter bypass must preserve the selected headroom. */
+            a->plan.preamp=power10(p->preamp_db/20);
+            for (unsigned i=0; i<p->count; ++i)
+                if (2*p->bands[i].hz>=(float)a->rate) a->plan.bypassed=true;
+        }
+        return false;
+    }
+    unsigned step=a->plan.step-1u, own=p->eq && !a->plan.bypassed ? p->count : 0;
+    ++a->plan.step;
+    if (step<own) {
+        design_band(a,p->bands[step]);
+        return false;
+    }
+    step-=own;
+    /* Above 192 kHz there is time for ten filters. The user's come first. */
+    if (p->genre && step<TIMBRE_GENRE_BANDS &&
+        (step || a->rate<=192000 || a->plan.count+TIMBRE_GENRE_BANDS<=TIMBRE_BANDS)) {
+        design_band(a,GENRES[p->genre-1][step]);
+        return false;
+    }
+    a->plan.ready=true;
     return true;
+}
+
+/* Swap the plan with the filters that play. */
+static void replace_eq(struct timbre_audio *a,const struct timbre_profile *p)
+{
+    for (unsigned i=0; i<TIMBRE_FILTERS; ++i) {
+        struct timbre_filter old=a->filters[i];
+        a->filters[i]=a->outgoing[i];
+        a->outgoing[i]=old;
+    }
+    a->count=a->plan.count;
+    a->leading_peaks=a->plan.leading_peaks;
+    a->eq_bypassed=a->plan.bypassed;
+    a->preamp=a->plan.preamp;
+    a->crossfeed=p->spatial ? p->crossfeed : 0;
+    a->plan.step=0;
+    a->correction_valid=true;
 }
 
 /* Build the Hermite curve once per change. Evaluate from the nearer
@@ -587,6 +639,45 @@ static void stereo_band(struct timbre_filter *f, float samples[][2], unsigned n)
     f->s1[1]=r1; f->s2[1]=r2;
 }
 
+static void cascade_span(struct timbre_filter *filters, unsigned count, unsigned leading,
+                         float samples[][2], unsigned n)
+{
+    /* Run the known peak prefix under one register save/restore.
+     * A partial or replaced profile still takes the checked mixed path. */
+    unsigned pairs=leading<=count ? leading/2 : 0;
+    if (pairs) stereo_pair(filters,samples,n,pairs);
+    for (unsigned k=2*pairs; k<count; ++k) {
+        struct timbre_filter *f=filters+k;
+        if (k+1<count && peak_band(f) && peak_band(f+1)) {
+            stereo_pair(f,samples,n,1);
+            ++k;
+        } else stereo_band(f,samples,n);
+    }
+}
+
+/* Both equalizers run while one fades into the other. The samples already
+ * carry the new preamp. Only this path needs a second buffer. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void fade_span(struct timbre_audio *a, float samples[][2], unsigned n)
+{
+    float old[TIMBRE_EQ_SPAN][2];
+    const float scale=a->previous_preamp/a->preamp, step=1/(float)(a->rate/50);
+    for (unsigned i=0; i<n; ++i) {
+        old[i][0]=samples[i][0]*scale;
+        old[i][1]=samples[i][1]*scale;
+    }
+    cascade_span(a->outgoing,a->previous_count,0,old,n);
+    cascade_span(a->filters,a->count,a->leading_peaks,samples,n);
+    for (unsigned i=0; i<n && a->fade_left; ++i) {
+        float t=(float)a->fade_left--*step;
+        t*=t*(3-2*t);
+        samples[i][0]+=(old[i][0]-samples[i][0])*t;
+        samples[i][1]+=(old[i][1]-samples[i][1])*t;
+    }
+}
+
 /* Magnitudes of IEEE binary32 values sort as unsigned integers. This
  * also detects invalid outputs before converting either channel to PCM,
  * without saving and restoring the floating-point flags per sample. */
@@ -611,8 +702,8 @@ bool timbre_eq_span(struct timbre_audio *a, struct timbre_frame *out, unsigned n
     if (meter) meter->valid=false;
     if (!a || !out || !n || n>TIMBRE_EQ_SPAN || n>a->used || a->fault ||
         (!a->count && a->preamp==1 && !a->space.measured && a->crossfeed==0 &&
-         !a->space.path[a->space.active].scene.enabled) || a->count>TIMBRE_BANDS ||
-        (a->target<=0 && a->ramp<=n) || a->fade_left || a->space.remaining)
+         !a->space.path[a->space.active].scene.enabled) || a->count>TIMBRE_FILTERS ||
+        (a->target<=0 && a->ramp<=n) || a->space.remaining)
         return false;
     float samples[TIMBRE_EQ_SPAN][2];
     unsigned head=a->head;
@@ -639,17 +730,8 @@ bool timbre_eq_span(struct timbre_audio *a, struct timbre_frame *out, unsigned n
         head=(head+run)%TIMBRE_QUEUE;
         remaining-=run;
     } while (remaining);
-    /* Run the known peak prefix under one register save/restore.
-     * A partial or replaced profile still takes the checked mixed path. */
-    unsigned pairs=a->leading_peaks<=a->count ? a->leading_peaks/2 : 0;
-    if (pairs) stereo_pair(a->filters,samples,n,pairs);
-    for (unsigned k=2*pairs; k<a->count; ++k) {
-        struct timbre_filter *f=a->filters+k;
-        if (k+1<a->count && peak_band(f) && peak_band(f+1)) {
-            stereo_pair(f,samples,n,1);
-            ++k;
-        } else stereo_band(f,samples,n);
-    }
+    if (a->fade_left) fade_span(a,samples,n);
+    else cascade_span(a->filters,a->count,a->leading_peaks,samples,n);
     /* The scene consumes the EQ output in time order and has no feedback
      * into the cascade. Even a rate-bypassed measured mode owns its
      * trim, balance and limiter. Preserve those before the host ramp. */

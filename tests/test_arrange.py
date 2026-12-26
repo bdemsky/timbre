@@ -70,14 +70,10 @@ def test_invalid(paths, args):
     assert run(paths, *args) == 1 and not (paths/'out.json').exists()
 
 
-@pytest.mark.parametrize('variant', ['renderer','listening','corrupt'])
+@pytest.mark.parametrize('variant', ['corrupt'])
 def test_incompatible(paths, variant):
     doc = files.load(paths/'extra.json')
     slot = doc['user_slots']['USER3']
-    if variant == 'renderer':
-        slot['renderer'][1] = 14
-    elif variant == 'listening':
-        slot['listening'].update(mode=4, strength=100)
     donor = paths/'third.json'
     files.write_backup(doc, donor)
     if variant == 'corrupt':

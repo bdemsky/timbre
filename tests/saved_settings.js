@@ -6,7 +6,7 @@ const html=fs.readFileSync('docs/flash.html','utf8');
 const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
 const end=script.indexOf('// Firmware page.');
 assert(end>0);
-const {TimbreLink,changesLast}=Function('navigator',script.slice(0,end)+'\nreturn {TimbreLink,changesLast};')({hid:{}});
+const {TimbreLink}=Function('navigator',script.slice(0,end)+'\nreturn {TimbreLink};')({hid:{}});
 // Idle since it was plugged in.
 const health={mute:true,running:false,rate:0,frames:0};
 const diagnostics={released:false,pair_fault:0,pads:0,blocks:0,shutdown:0,disable_requested:false,
@@ -29,9 +29,6 @@ function dac(caps,state,reason=0) {
   return link;
 }
 (async()=>{
-  assert.match(changesLast(null),/until power off/);
-  assert.match(changesLast({discovery:{capabilities:24}}),/until power off/);
-  assert.match(changesLast({discovery:{capabilities:56}}),/saves changes/);
   for(const caps of [24,88]) {
     const link=dac(caps);
     await link.enterROM();

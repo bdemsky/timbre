@@ -119,6 +119,7 @@ function replyState(bytes) {
     active_range:live[4],rate:word(live,8),running:!!word(live,8),active_filter:live[12]?live[12]-1:null,
     active_class_ab:live[13]?live[13]-1:null,preference_available:live[14],range_mask:live[15]});
   next.discovery.features=live[16];
+  next.discovery.timbre=live[16]>1?[...live.slice(20,23)].join('.'):null;
   if(live[18]) next.health.commanded_dre=live[18]-1;
   const mic=live[17], has=bit=>!!(mic>>bit&1);
   if(live[16]) Object.assign(next.health.microphone,{requested:has(0),valid:has(1),detected:has(2),checking:has(3),
@@ -132,6 +133,9 @@ function replyState(bytes) {
     Object.assign(next.profiles[slot],profile,{renderer:{...next.profiles[slot].renderer,...profile.renderer,
       selected:profile.renderer.selected ?? 'off',bank:1}});
   }
+  // The answer says that something changed, not what was there before.
+  next.health.changed=live[16]>1?!!live[19]:null;
+  next.saved=next.health.changed?null:profileCopy(next);
   next.discovery.read=new Date().toLocaleTimeString();
   return next;
 }
@@ -283,16 +287,14 @@ async function readByAudio(link,progress) {
 }
 async function soundRead() {
   const link=connection;
-  if(!link?.sound || busy || !allowDraftReset('Read from the DAC')) return;
+  if(!link?.sound || busy) return;
   lock(true);issue('');soundButton('');
   el('soundRead').disabled=true;
   try {
     const next=await readByAudio(link,text=>{el('state').textContent=text;});
     if(link!==connection) return;
-    selected='USER'+next.settings.selected;
-    eqLoaded=null;
     show(next);
-    el('result').textContent='Read from the DAC.';
+    say('Read from the DAC.');
   } catch(e) {
     if(link===connection) {el('state').textContent='Not read';issue(e.message);soundButton('Try again',soundRead);}
   } finally {el('soundRead').disabled=false;lock(false);}

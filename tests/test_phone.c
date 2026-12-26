@@ -23,6 +23,7 @@ static void open(unsigned rate)
     CHECK(timbre_connect(&r,TIMBRE_NORMAL,&board,UAC2));
     e.loss=&loss; e.mute=&mute;
     timbre_editor_defaults(&e);
+    timbre_keep(&e,&r);
     s.editor=&e;
     usb.runtime=&r;
     e.range_mask=3;
@@ -44,7 +45,7 @@ static bool say(unsigned n, const uint8_t *q)
 static const uint8_t *record(void)
 {
     static uint8_t q[SETTINGS_BYTES];
-    settings_snapshot(q,&s.session,&e,&r);
+    settings_snapshot(q,&s.session,&e,&r,SETTINGS_LIVE);
     uint32_t x=UINT32_MAX;
     for (unsigned i=0;i<480;i++) {
         x^=q[i];
@@ -66,20 +67,19 @@ static bool refuse(unsigned n, const uint8_t *q)
 static void edits(void)
 {
     open(48000);
-    /* Renderer: all modes with their own rules. Expansive needs USER3. */
+    /* Renderer: all modes with their own rules. */
     for (unsigned mode=0;mode<=M_VIRTUAL;mode++) for (uint8_t slot=1;slot<=3;slot++) {
         uint8_t strength=mode<=M_DRY ? 0 : mode>=M_STUDIO && mode<M_LAB1 ? 60 : 100;
         const uint8_t q[]={0xa1,6,21,slot,1,(uint8_t)mode,strength,30,90,80,70};
-        if (mode==M_EXPANSIVE && slot!=3) CHECK(refuse(sizeof q,q));
-        else CHECK(say(sizeof q,q) && !memcmp(&e.bank[slot-1],q+4,7) && say(sizeof q,q) && !e.refresh);
+        CHECK(say(sizeof q,q) && !memcmp(&e.bank[slot-1],q+4,7) && say(sizeof q,q) && !e.refresh);
     }
     CHECK(REFUSE(0xa1,6,21,1,1,M_VIRTUAL+1,100,0,100,100,100) && REFUSE(0xa1,6,21,1,1,M_3D,50,0,100,100,100));
     CHECK(REFUSE(0xa1,6,21,1,1,M_3D,100,121,100,100,100) && REFUSE(0xa1,6,21,1,1,M_3D,100,0,101,100,100));
-    CHECK(REFUSE(0xa1,6,21,0,1,M_3D,100,0,100,100,100) && REFUSE(0xa1,6,21,4,1,M_3D,100,0,100,100,100));
+    CHECK(REFUSE(0xa1,6,21,4,1,M_3D,100,0,100,100,100));
     CHECK(REFUSE(0xa1,6,21,1,1,M_3D,100,0,100,100) && REFUSE(0xa1,6,21,1,1,M_3D,100,0,100,100,100,0));
     /* Older listening mode. */
     CHECK(SAY(0xa1,6,19,2,5,60,12,80,20,40) && e.listen[1].mode==5 && e.listen[1].room==40);
-    CHECK(REFUSE(0xa1,6,19,2,15,60,0,100,0,0) && REFUSE(0xa1,6,19,2,4,60,0,100,0,0) && REFUSE(0xa1,6,19,2,5,60,0,90,0,0));
+    CHECK(REFUSE(0xa1,6,19,2,15,60,0,100,0,0) && REFUSE(0xa1,6,19,2,5,60,0,90,0,0));
     /* Names, also shorter than the field. */
     CHECK(SAY(0xa1,6,15,3,'L','A','T','E') && !memcmp(e.names[2],"LATE\0\0\0\0",8));
     CHECK(REFUSE(0xa1,6,15,3,'l') && REFUSE(0xa1,6,15,3) && REFUSE(0xa1,6,15,3,'1','2','3','4','5','6','7','8','9'));
@@ -112,7 +112,7 @@ static void edits(void)
     CHECK(settings_record_valid(record()));
     /* EQ of one slot off and on, and a stored EQ that is too loud to turn on. */
     CHECK(SAY(0xa1,4,1,1,0x81,0,0,0xe8,3,0xe8,3,0x58,2) && !r.bank.user[0].profile.eq && r.bank.user[0].profile.count==1);
-    CHECK(REFUSE(0xa1,7,1,1) && REFUSE(0xa1,7,1,2) && REFUSE(0xa1,7,4,0) && REFUSE(0xa1,7,0,0) && REFUSE(0xa1,4,1,1,0x8b,0,0));
+    CHECK(REFUSE(0xa1,7,1,1) && REFUSE(0xa1,7,1,2) && REFUSE(0xa1,7,4,0) && REFUSE(0xa1,7,0,2) && REFUSE(0xa1,4,1,1,0x8b,0,0));
     CHECK(SAY(0xa1,4,1,2,1,0xa8,0xfd,0xe8,3,0xe8,3,0x58,2) && r.bank.user[0].profile.eq);
     CHECK(SAY(0xa1,7,1,0) && !r.bank.user[0].profile.eq && r.bank.user[0].profile.count==1 && SAY(0xa1,7,1,1) && r.bank.user[0].profile.eq);
 }
@@ -180,7 +180,7 @@ static void reset(void)
     CHECK(e.converter_running && e.live_high_range && e.range_mask==3 && e.converter_options==56);
     uint8_t is[SETTINGS_BYTES], want[SETTINGS_BYTES];
     memcpy(is,record(),sizeof is);
-    settings_snapshot(want,&s.session,&fresh,&r);
+    settings_snapshot(want,&s.session,&fresh,&r,SETTINGS_LIVE);
     CHECK(!memcmp(is,want,480) && settings_record_valid(is));
     for (unsigned k=0;k<3;k++) CHECK(!r.bank.user[k].profile.eq && !r.bank.user[k].profile.count);
     CHECK(SAY(0xa1,9,'R','E','S','E','T') && !e.refresh && !memcmp(is,record(),sizeof is));
@@ -208,6 +208,17 @@ static void direct(void)
     open(48000);
     CHECK(SAY(0xa1,1,2) && e.selected==2 && e.refresh);
     CHECK(!SAY(0xa1,1,0) && !SAY(0xa1,1,4) && !SAY(0xa1,1) && !SAY(0xa1,1,1,0) && !SAY(0xa0,1,1) && e.selected==2);
+    /* Save what plays, then load it again without the later change. */
+    CHECK(SAY(0xa1,6,21,2,1,M_30,100,0,100,100,100) && SAY(0xa1,11,2) && !timbre_changed(&e,&r) && SAY(0xa1,11,2));
+    CHECK(SAY(0xa1,6,21,2,1,M_15,100,0,100,100,100) && timbre_changed(&e,&r) && SAY(0xa1,1,2) && e.bank[1].mode==M_30 && e.refresh);
+    /* Slot 0 is whichever profile plays. */
+    CHECK(SAY(0xa1,1,2) && SAY(0xa1,6,21,0,1,M_30,100,0,100,100,100) && e.bank[1].mode==M_30);
+    CHECK(SAY(0xa1,4,0,9,1,0x18,0xfc,100,0,0xe8,3,200,0) && r.bank.user[1].profile.count==1 && !r.bank.user[0].profile.count);
+    CHECK(SAY(0xa1,7,0,0) && !r.bank.user[1].profile.eq && SAY(0xa1,3,0,0) && e.bank[1].mode==M_DRY && SAY(0xa1,1,2) && e.bank[1].mode==M_30);
+    CHECK(SAY(0xa1,11,1) && e.selected==1 && e.bank[0].mode==M_30 && REFUSE(0xa1,11,0) && REFUSE(0xa1,11,4) && REFUSE(0xa1,11));
+    memset(e.bank,0,sizeof e.bank);
+    timbre_keep(&e,&r);
+    CHECK(SAY(0xa1,1,2));
     CHECK(SAY(0xa1,2,0) && e.bypass && e.refresh && SAY(0xa1,2,0) && !e.refresh);
     CHECK(SAY(0xa1,2,1) && !e.bypass && e.refresh && !SAY(0xa1,2,2));
     CHECK(SAY(0xa1,3,2,1) && e.bank[1].mode==M_30 && e.bank[1].strength==100 && e.refresh);
@@ -216,7 +227,7 @@ static void direct(void)
     e.bank[2].version=KEMAR_VERSION; e.bank[2].mode=M_3D; e.bank[2].strength=100;
     CHECK(SAY(0xa1,3,3,1) && e.bank[2].mode==M_30 && !e.listen[2].mode && !e.refresh);
     /* Any other operation, whatever its length. */
-    for (unsigned op=0;op<256;op++) for (unsigned n=1;n<=32;n++) if (!op || op>10) {
+    for (unsigned op=0;op<256;op++) for (unsigned n=1;n<=32;n++) if (!op || op>11) {
         uint8_t q[32]={0xa1,(uint8_t)op,1};
         CHECK(!say(n,q) && !e.refresh);
     }

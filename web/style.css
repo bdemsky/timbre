@@ -18,7 +18,6 @@ section,#notice{background:white;border:1px solid #dfe4dc;border-radius:18px;pad
 .dark small,.dark label{color:#b2d3c3}
 .metrics{margin-top:22px;border-top:1px solid #ffffff30;padding-top:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
 .metrics b{display:block;letter-spacing:-.04em;font-size:clamp(22px,3vw,32px);font-weight:500;color:#c7f9c6}
-.columns{display:grid;grid-template-columns:1.6fr 1fr;gap:0 18px}
 nav{gap:6px;margin:20px 0}nav button{flex:1;font-size:14px}
 button[aria-pressed=true]{background:#19594b;color:white;border-color:#19594b}
 p{margin:12px 0;color:#47615a}
@@ -34,22 +33,9 @@ th:first-child,td:first-child{text-align:left}
 details{margin-top:18px}summary{cursor:pointer}
 pre{max-height:400px;overflow:auto;background:#f6f7f5;padding:15px}
 footer{font-size:13px;margin:25px auto 45px}
-@media(max-width:700px){.columns{display:block}.metrics{grid-template-columns:1fr 1fr}header span{display:none}main>.row{margin-bottom:16px}h1{margin-bottom:0}}
-#editor{border-top:1px solid #cdd9d3;margin-top:18px}
-#editor summary{font-weight:600;color:#164835}
-#editor details{padding:12px 0;border-top:1px solid #e6ebe8}
-#editor .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px;margin:12px auto}
-#editor label{display:block;color:#47615a;font-size:14px;min-width:0}
-#editor select,#editor input,#editor textarea{background:#f3f6f4;border:1px solid #c7d8cd;border-radius:6px;width:100%;padding:8px;font:inherit;color:#173a32}
-#editor button.apply{background:#19594b;color:white}
-#editor button.apply:hover{background:#103830}
-#editor .band{display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:5px;align-items:end;margin:12px 0}
-#editor .band button{padding:6px}
-#editor textarea{min-height:100px;resize:vertical}
-#editor [inert]{opacity:.6}
+@media(max-width:700px){.metrics{grid-template-columns:1fr 1fr}header span{display:none}main>.row{margin-bottom:16px}h1{margin-bottom:0}}
 #result:empty{display:none}
 #result{background:#e7efe9;padding:10px;border-radius:8px}
-@media(max-width:480px){#editor .band{grid-template-columns:1fr 1fr;gap:6px;background:#f7faf8;padding:8px}}
 header{flex-wrap:wrap}
 header button.apply{background:#185943;color:white;border-color:#185943}
 [hidden]{display:none!important}
@@ -59,9 +45,6 @@ header button.apply{background:#185943;color:white;border-color:#185943}
 #notice{border-color:#e3b277;color:#804409}
 #result{overflow-wrap:anywhere}
 footer pre{white-space:pre-wrap}
-#bankDifferences{overflow-x:auto;margin-bottom:16px}
-#bankDifferences table{font-size:13px;min-width:440px;table-layout:fixed}
-#bankDifferences th,#bankDifferences td{padding:8px 4px;overflow-wrap:anywhere;vertical-align:top}
 
 /* Timbre instrument palette */
 :root{color-scheme:dark;--ink:#edf5f3;--muted:#a2b6b8;--line:#2a383e;--card:#151e23;--mint:#83ecc9;--well:#0e161a}
@@ -70,7 +53,7 @@ header,main{width:min(1150px,92%)}
 header{border-color:var(--line);padding:18px 0}
 header strong{font-weight:650;font-size:25px;letter-spacing:-1.2px;gap:8px}
 header span{padding:5px 11px;border:1px solid #3f5659;border-radius:20px;letter-spacing:1px}
-header span,small,footer,summary,p,th,#editor label{color:var(--muted)}
+header span,small,footer,summary,p,th{color:var(--muted)}
 .title{margin:24px 0 20px}
 .title h1{margin:0;font-weight:560;font-size:clamp(28px,3.2vw,39px)}
 #state{display:flex;align-items:center;gap:8px}
@@ -85,36 +68,33 @@ h2{font-size:22px;font-weight:600}
 #welcome p{width:min(54%,455px);color:#c9e0df;margin:5px 0 0}
 #welcome .help{font-size:13px;color:#a9c4bf}
 #wave{position:absolute;inset:0 0 0 auto;height:100%;width:53%;z-index:-1;mask-image:linear-gradient(90deg,transparent,black 28%)}
-.metrics b,#editor summary{color:var(--mint)}
+.metrics b{color:var(--mint)}
 .metrics b{font-variant-numeric:tabular-nums}
 #refresh,button,.fileButton{font:550 14px system-ui;color:var(--ink);background:#202e34;border:1px solid #37484e;border-radius:9px;padding:10px 15px;cursor:pointer;transition:background .14s}
 #refresh:hover,button:hover,.fileButton:hover{background:#304149}
-header button.apply,button.apply,#editor button.apply,button[aria-pressed=true]{color:#082b24;background:var(--mint);border-color:transparent;font-weight:650}
-button.apply:hover,#editor button.apply:hover,header button.apply:hover{background:#a7ffe2}
+header button.apply,button.apply,button[aria-pressed=true]{color:#082b24;background:var(--mint);border-color:transparent;font-weight:650}
+button.apply:hover,header button.apply:hover{background:#a7ffe2}
 button:disabled,#refresh:disabled{opacity:.45;cursor:not-allowed}
 :focus-visible,.fileButton:focus-within{outline:2px solid var(--mint);outline-offset:4px}
-#eqBody>p{margin:4px 0 18px}
 .importGrid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(22px,3vw,42px)}
 .importGrid>div{min-width:0}
 label{font-size:14px;color:#c1d1d1}
 .fileButton{display:block;position:relative;overflow:hidden;text-align:center;background:#172e2c;border:1px dashed #427566;color:var(--mint);margin-bottom:12px;padding:14px}
 .fileButton input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
-input,select,textarea,#editor select,#editor input,#editor textarea{color:var(--ink);font:inherit;background:var(--well);border:1px solid #36454a;padding:8px;border-radius:8px;max-width:100%}
+input,select,textarea{color:var(--ink);font:inherit;background:var(--well);border:1px solid #36454a;padding:8px;border-radius:8px;max-width:100%}
 select{margin-left:4px}
-#editor select{margin-left:0}
 #eqText{width:100%;display:block;resize:vertical;min-height:130px;font:13px/1.55 ui-monospace,monospace;margin:6px 0 10px;padding:12px}
 #eqText::placeholder{color:#8fa2a8}
 #eqLegend{display:flex;align-items:center;gap:16px;font-size:13px;color:#d7e6e5}
 #eqLegend small{margin-left:auto}
 #eqLegend span:before{content:'';display:inline-block;vertical-align:middle;width:22px;border-top:2px solid var(--mint);margin-right:6px}
 #eqLegend span+span:before{border-top:2px dashed #afbbff}
-#eqStatus,#autoeq #eqTarget{font-size:14px;margin:8px 0 0}
-#eqSend{margin-top:20px;border-top:1px solid var(--line);padding-top:18px}
+#eqStatus{font-size:14px;margin:8px 0 0}
 #notice,.warn,.chip.warn{background:#372a20;border-color:#714927;color:#ffd39a}
 #eqStatus.error{color:#ffd39a}
 pre,.chip,#result{background:var(--well);fill:var(--muted)}
 #result{color:var(--mint)}
-#health div,th,td,#editor,#editor details{border-color:var(--line)}
+#health div,th,td{border-color:var(--line)}
 summary:hover{color:var(--ink)}
 #health strong{font-weight:550;font-variant-numeric:tabular-nums}
 #health .row{font-size:14px}
@@ -122,7 +102,7 @@ footer{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
 footer details,section>details:first-child{margin-top:0}
 footer details[open]{width:100%}
 @media(max-width:800px){
-  .importGrid,.columns{display:block}
+  .importGrid{display:block}
   .importGrid>div+div{margin-top:22px}
   #welcome p{width:auto}
   #wave{opacity:.12;width:100%}
@@ -131,17 +111,10 @@ footer details[open]{width:100%}
 @media(max-width:480px){
   header strong{font-size:21px}
   header{gap:6px}
-  nav button,header button,#refresh{padding:9px}
-  #editor .band{background:var(--well)}
-  #eqSend button{width:100%}
   .title{gap:6px}
 }
 
 #autoeq .row>h2{margin-right:auto}
-#autoeq:has(#eqBody[hidden]){padding-block:16px}
-#autoeq:has(#eqBody[hidden]) small{display:none}
-#jump,.shortcuts{display:flex;flex-wrap:wrap;gap:8px}
-#jump{margin:0 0 16px}
 #runtime{border-top:1px solid #ffffff30;margin-top:18px;padding-top:14px;color:#c4e4d8;font-size:14px}
 #limits .row,.preference{padding:12px 0;border-bottom:1px solid var(--line)}
 #limits strong{font-weight:450;color:var(--muted)}
@@ -153,7 +126,6 @@ footer details[open]{width:100%}
 .meter small{width:84px;text-align:right}
 #sampled{display:block;margin-bottom:26px}
 summary,section,details{scroll-margin-top:16px}
-@media(max-width:720px){#jump{display:grid;grid-template-columns:repeat(3,1fr)}#jump button{padding-inline:4px}}
 #options label{display:block;margin-block:8px}#options input[type=checkbox]{accent-color:#83ecc9}
 
 .audioCost{margin:14px 0;padding:15px;background:var(--well);border:1px solid var(--line);border-radius:13px;font-variant-numeric:tabular-nums}
@@ -173,7 +145,6 @@ summary,section,details{scroll-margin-top:16px}
 
 /* Local EQ workbench */
 #eqTools{margin:0 0 20px;gap:10px}
-#eqSource{gap:6px}
 #eqDesigner{min-width:0}
 .importGrid:has(#eqDesigner:not([hidden])){grid-template-columns:minmax(342px,9fr) minmax(0,11fr)}
 #eqChart{position:sticky;top:12px;align-self:start}
@@ -183,15 +154,17 @@ summary,section,details{scroll-margin-top:16px}
 #eqGain{width:86px;margin-left:4px}
 #eqCount,#eqGain,#eqBands input{font-variant-numeric:tabular-nums}
 #eqBands{display:grid;gap:8px;margin:14px 0}
-.tuneBand{display:grid;grid-template-columns:auto 1.35fr 1fr 1fr 1fr auto;align-items:end;gap:6px;padding:9px 7px 10px;background:var(--well);border:1px solid var(--line);border-radius:11px}
+.tuneBand{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:9px 10px 10px;background:var(--well);border:1px solid var(--line);border-radius:11px}
+.bandHead{grid-column:1/-1;display:flex;align-items:center;gap:10px}.bandHead .remove{margin-left:auto}
+.bandHead .buttons button{font-size:13px;padding:5px 11px}
 .tuneBand:focus-within{border-color:#559480;background:#112523}
 .tuneBand label{font-size:12px;color:var(--muted);min-width:0}
 .tuneBand input,.tuneBand select{width:100%;display:block;font-size:14px;padding:7px 4px;margin:3px 0 0;background:#17252a}
 .tuneBand input:invalid,#eqGain:invalid{border-color:#f2b971}
 .tuneBand b{font:12px/34px ui-monospace,monospace;color:var(--mint)}
-.tuneBand button{color:var(--muted);border:none;background:transparent;font-size:19px;padding:0;width:27px;height:35px}
-.tuneBand button:hover{color:#ffb6a1;background:#432b28}
-.tuneBand input[type=range]{grid-column:2/-2;accent-color:var(--mint);margin:2px 0 0;padding:0;cursor:pointer;height:18px}
+.bandHead .remove{color:var(--muted);border:none;background:transparent;font-size:19px;padding:0;width:27px;height:35px}
+.bandHead .remove:hover{color:#ffb6a1;background:#432b28}
+.tuneBand input[type=range]{grid-column:1/-1;accent-color:var(--mint);margin:2px 0 0;padding:0;cursor:pointer;height:24px}
 @media(max-width:800px){
   .importGrid:has(#eqDesigner:not([hidden])){display:flex;flex-direction:column;gap:16px}
   #eqChart{position:static;width:100%}
@@ -200,13 +173,7 @@ summary,section,details{scroll-margin-top:16px}
 }
 @media(max-width:530px){
   #eqTools{justify-content:start}
-  #eqSource{order:3}
   #eqTools button{padding:8px;font-size:13px}
-  .tuneBand{grid-template-columns:1fr 1fr 1fr;gap:6px 10px;padding:10px}
-  .tuneBand b{grid-area:1/1;align-self:center}
-  .tuneBand label:first-of-type{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 32px 0 25px;grid-row:1}
-  .tuneBand button{grid-area:1/3;justify-self:end}
-  .tuneBand input[type=range]{grid-column:1/-1;height:28px}
 }
 #arrangeSlots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 #arrangeSlots article{display:grid;align-content:start;gap:12px;border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
@@ -217,7 +184,6 @@ summary,section,details{scroll-margin-top:16px}
 #arrangeStatus{overflow-wrap:anywhere}
 @media(max-width:800px){#arrangeSlots{grid-template-columns:1fr}}
 
-#arrange summary{color:var(--ink);font-weight:600}
 #arrangeSlots select{margin-left:0}
 #arrangeSlots article{background:var(--well)}
 #arrangeSave{background:var(--mint);border-color:var(--mint);color:#103830}
@@ -230,46 +196,39 @@ summary,section,details{scroll-margin-top:16px}
 #eqLegend span.targetTrace:before{border-top:2px dotted #ffca82}
 
 /* Profile depth is independent of the selected USER slot. */
-.profileTabs{display:grid;grid-template-columns:1fr 1fr;background:var(--well);border:1px solid var(--line);border-radius:13px;margin:18px 0 0;padding:4px;gap:4px}
-.profileTabs button{border-color:transparent;background:transparent;color:var(--muted);font-weight:600}
-.profileTabs button:hover{color:var(--ink);background:var(--line)}
-.profileTabs [aria-selected=true],.profileTabs [aria-selected=true]:hover{background:var(--mint);color:#082b24}
-.profileTabs button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-#editor .settingGroup h3{margin:20px 0 8px;font:600 12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
-#editor .settingGroup details{margin:0}
-#editor .settingGroup summary{color:var(--ink);cursor:pointer}
-#editor .settingGroup details[open] summary,#editor .settingGroup summary:hover{color:var(--mint)}
-#profileTools{border-top:1px solid var(--line);padding-top:16px}
-#editor .draftStatus{margin:14px 0 0;border-left:3px solid var(--mint);background:var(--well);border-radius:4px;padding:10px 12px;font-size:13px;color:var(--ink)}
 
 #install ul{padding-left:20px;color:var(--muted)}#install .danger{border:1px solid #a4524b;border-radius:10px;padding:14px;color:#ffc9c2;background:#2c1716}
 .installRow{display:flex;gap:8px;margin:14px 0}.installRow button{flex:1;min-height:46px}#installBar{width:100%}
 #installStatus{min-height:1.6em}#installStatus.good{color:var(--mint)}#installStatus.error{color:#ffb4ab}
-body:not(.showTech) .tech{display:none!important}body:not(.showTech) .columns{display:block}#techRow{text-align:center;margin:18px 0}
+body:not(.showTech) .tech{display:none!important}#techRow{text-align:center;margin:18px 0}
 header a,#welcome a,footer a{color:var(--mint)}
 dialog{width:min(620px,92vw);max-height:88vh;overflow:auto;box-sizing:border-box;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,2.4vw,28px)}dialog::backdrop{background:#000a}
 #eqImport textarea{width:100%;box-sizing:border-box}#eqImport .error{color:#ffb4ab}
 .help-button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-grid;place-items:center;width:20px;height:20px;margin-left:8px;border:1px solid var(--line);border-radius:50%;font:600 12px/1 system-ui;color:var(--muted);vertical-align:middle;position:relative}.help-button::after{content:'';position:absolute;inset:-10px}.help-button:hover,.help-button:focus-visible{color:var(--mint);border-color:var(--mint)}
 #help{width:min(440px,92vw)}#help p{color:var(--ink);line-height:1.55}
-body.offline :is(#autoeq,#arrange,.library,main>section:has(#backupBefore)){display:none!important}
 body.offline:has(#welcome:not([hidden])) header :is(#connect,#flashLink){display:none}#connectNow{font-size:17px;padding:13px 26px;margin:6px 0 14px}
-.note{border:1px solid #8a7434;border-left:4px solid #d9b752;border-radius:10px;padding:12px 16px;color:#f3e6bd;background:#26220f}.note select{background:var(--well);color:var(--ink)}.note :is(a,summary,b,li,p){color:inherit}.note p{margin:0 0 8px}#editor [data-sound] :disabled,:disabled{cursor:not-allowed}
-#eqPlot svg,.eqShape svg{display:block;width:100%;background:var(--well);border:1px solid var(--line);border-radius:12px;margin:10px 0;fill:var(--muted);font:11px ui-monospace,monospace}
-.eqShape{margin:14px 0}
+.note{border:1px solid #8a7434;border-left:4px solid #d9b752;border-radius:10px;padding:12px 16px;color:#f3e6bd;background:#26220f}.note select{background:var(--well);color:var(--ink)}.note :is(a,summary,b,li,p){color:inherit}.note p{margin:0 0 8px}:disabled{cursor:not-allowed}
+#eqPlot svg{display:block;width:100%;background:var(--well);border:1px solid var(--line);border-radius:12px;margin:10px 0;fill:var(--muted);font:11px ui-monospace,monospace}
 #eqPlot [data-band]{cursor:grab;touch-action:none;fill:var(--ink);font-weight:600}
 #eqPlot [data-band]:active{cursor:grabbing}
-#eqPlot .reading,.eqShape .reading{fill:var(--ink);font-size:12px}
-.stageNow strong{display:inline;color:var(--mint)}
-.stages{display:grid;gap:12px;margin:14px 0 10px}
-.stageGroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.stageGroup>span{flex:0 0 190px;color:var(--muted);font-size:14px}
-.stageGroup button{padding:9px 14px}
-.stageGroup label{font-size:13px;color:var(--muted)}
-.stageAbout{min-height:1.5em;color:var(--ink)}
-#soundstage details{margin:12px 0}
-@media(max-width:640px){.stageGroup>span{flex-basis:100%}}
-#editor .stageStrength{max-width:220px;margin-inline:0}
-.stageGroup select{max-width:100%;margin:0}
-.labs .stageGroup{margin:12px 0}
-.labs button[data-mode]{font-size:13px;padding:7px 11px}
-body:not(.bySound) .soundOnly,.bySound .usbOnly{display:none!important}.soundReason{display:block}
+#eqPlot .reading{fill:var(--ink);font-size:12px}
+.soundReason{display:block}
+#live{display:contents}#live[inert]{opacity:.6}#live section{margin-bottom:18px}#live[inert] section{opacity:.6}
+#live :disabled,:disabled{cursor:not-allowed}
+.choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:9px 0}
+.choice>span:first-child{flex:0 0 190px;color:var(--muted);font-size:14px}
+.choice>small{flex-basis:100%}
+.choice input[type=range]{flex:1 1 200px;max-width:420px;accent-color:var(--mint);padding:0;height:28px}
+.choice output{min-width:84px;font-variant-numeric:tabular-nums}
+.buttons{display:flex;flex-wrap:wrap;gap:7px}.buttons button{padding:9px 14px}
+.stageAbout{min-height:1.5em;color:var(--ink)}#soundstage details{margin:12px 0}
+.profileRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:13px 14px;margin:9px 0;border:1px solid var(--line);border-radius:12px;background:var(--well)}
+.profileRow>div{flex:1 1 230px;min-width:0}.profileRow small{display:block}.profileRow strong{font-size:17px}
+.profileRow.playing{border-color:#4a9c83;background:#12241f}
+.profileRow input{width:9.5em;margin-left:6px;text-transform:uppercase}
+.slotNumber{display:inline-block;width:1.5em;color:var(--muted)}
+.badge{margin-left:9px;padding:2px 9px;border-radius:20px;background:var(--mint);color:#082b24;font-size:12px;font-weight:650}
+.unused{opacity:.55}
+#result:not(:empty){margin:14px 0 0}
+@media(max-width:640px){.choice>span:first-child{flex-basis:100%}.profileRow>div{flex-basis:100%}}
+.profileRow strong{display:inline}#eqTools{margin-top:12px;justify-content:start}#more>.row{justify-content:start;gap:16px}#transport small{display:block}

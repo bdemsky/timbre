@@ -73,29 +73,7 @@ static void put(uint8_t *p, uint32_t value)
         p[i] = (uint8_t)(value >> (8 * i));
 }
 
-enum { GENRES = 7, GENRE_MASK = 512 };
-/* Original Timbre tunings in half-dB cuts. A relative emphasis is
- * achieved by reducing adjacent bands. Never rewrite the user's EQ. */
-static void genre_eq(struct timbre_profile *p, unsigned genre)
-{
-    static const uint16_t hz[10] = {32,64,125,250,500,1000,2000,4000,8000,16000};
-    static const uint8_t cuts[GENRES][10] = {
-        {5,2,1,2,4,3,2,3,2,1}, /* Jazz */
-        {3,2,3,5,4,2,1,2,3,2}, /* Pop */
-        {4,2,1,4,5,3,1,2,2,4}, /* Rock */
-        {1,1,3,6,7,6,4,3,1,2}, /* Dance */
-        {2,1,2,4,3,1,2,4,5,4}, /* R&B */
-        {3,3,3,2,2,2,3,4,3,2}, /* Classic */
-        {1,1,2,5,7,5,3,2,4,5}  /* Hip-hop */
-    };
-    _Static_assert(TIMBRE_BANDS==10,"genre bank");
-    p->eq=true;
-    p->count=TIMBRE_BANDS;
-    if (p->preamp_db > -1.f) p->preamp_db=-1.f;
-    for (unsigned i=0; i<TIMBRE_BANDS; ++i)
-        p->bands[i]=(struct timbre_band){hz[i],1.3f,-0.5f*cuts[genre-1][i],TIMBRE_PEAK};
-}
-
+enum { GENRE_MASK = 512 };
 static enum profile_status globals(struct timbre_editor *e, const uint8_t *p, uint8_t *out)
 {
     /* Zero mask is read-only. Validate the entire update first. */
@@ -104,7 +82,7 @@ static enum profile_status globals(struct timbre_editor *e, const uint8_t *p, ui
     unsigned mask = p[0] + 256u * p[1];
     uint8_t genre = e->genre;
     if (mask == GENRE_MASK) {
-        if (!blank(p+2,9) || p[11] > GENRES || !blank(p+12,22))
+        if (!blank(p+2,9) || p[11] > TIMBRE_GENRES || !blank(p+12,22))
             return PROFILE_RANGE;
         genre = p[11];
         v[7] = 0;
@@ -144,7 +122,7 @@ static enum profile_status globals(struct timbre_editor *e, const uint8_t *p, ui
     }
     memcpy(out, v, sizeof v);
     out[9]=e->genre;
-    out[10]=GENRES;
+    out[10]=TIMBRE_GENRES;
     return PROFILE_OK;
 }
 
@@ -156,6 +134,17 @@ enum profile_status timbre_edit(struct timbre_editor *e, struct timbre_runtime *
     uint8_t *a = out + 26;
     if (!e || !e->loss || !e->mute || !slot || slot > 3)
         return PROFILE_RANGE;
+    if (op == OMEL_NAME && p[0] == 2) {
+        /* Shares the operation for names. 0 asks, 1 saves what plays as this
+         * slot. Read the revisions again afterwards. */
+        if (memcmp(p + 1, "KEEP", 4) || p[5] > 1 || !blank(p + 6, 28) ||
+            (p[5] && !timbre_store(e, r, slot)))
+            return PROFILE_RANGE;
+        const uint8_t now[] = {1, timbre_changed(e, r), e->selected,
+                               VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH};
+        memcpy(a, now, sizeof now);
+        return PROFILE_OK;
+    }
     if (op == OMEL_PERSONAL) {
         if (p[0] > 1 || !blank(p + 25, 9) || (!p[0] && !blank(p + 1, 24)))
             return PROFILE_RANGE;
@@ -182,7 +171,7 @@ enum profile_status timbre_edit(struct timbre_editor *e, struct timbre_runtime *
         if (p[0]) {
             struct measured_choice next;
             memcpy(&next, p + 1, 7);
-            if (!measured_valid(next) || (next.mode == M_EXPANSIVE && slot != 3))
+            if (!measured_valid(next))
                 return PROFILE_RANGE;
             /* Disabled choices have no audible fields. A new off record
              * can still update the stored version and future defaults. */
@@ -309,6 +298,7 @@ enum profile_status timbre_edit(struct timbre_editor *e, struct timbre_runtime *
             ++r->bank.user[i].revision;
         }
         timbre_editor_defaults(e);
+        timbre_keep(e, r);
         /* The host owns mute and may never repeat it. Quiet, not silent. */
         if (*e->loss < 80)
             *e->loss = 80;
@@ -323,8 +313,7 @@ enum profile_status timbre_edit(struct timbre_editor *e, struct timbre_runtime *
         if (p[0]) {
             unsigned mode = p[1], strength = p[2];
             if (mode > 14 || strength > 100 || strength % 20 || p[3] > 120 ||
-                (mode <= 1 ? strength != 0 : !strength) || (mode >= 12 && strength != 100) ||
-                (mode == 4 && slot != 3))
+                (mode <= 1 ? strength != 0 : !strength) || (mode >= 12 && strength != 100))
                 return PROFILE_RANGE;
             for (unsigned j = 4; j <= 6; ++j)
                 if (p[j] > 100 || p[j] % 20)
@@ -337,10 +326,8 @@ enum profile_status timbre_edit(struct timbre_editor *e, struct timbre_runtime *
         return PROFILE_OK;
     }
     if (op == OMEL_SELECT) {
-        if (e->selected != slot || e->bypass || e->genre || !timbre_slot_current(r, slot))
-            e->refresh = true;
-        e->selected = (uint8_t)slot;
-        e->bypass = e->genre = 0;
+        if (!timbre_load(e, r, slot))
+            return PROFILE_RANGE;
     } else if (op == OMEL_UPDATE_PREFS) {
         unsigned fields = p[0];
         if (fields == 64) {
@@ -497,6 +484,86 @@ unsigned timbre_range_key(struct timbre_editor *e, unsigned host, bool ready, ui
     ++e->range_presses;
     return gap > 0 ? MEDIA_DOWN : MEDIA_UP;
 }
+struct timbre_kept timbre_saved;
+SETUP
+void timbre_profile_copy(struct timbre_kept *k, const struct timbre_editor *e,
+                         const struct timbre_runtime *r, unsigned slot)
+{
+    unsigned i = slot - 1;
+    _Static_assert(sizeof *k == PROFILE_BYTES + 45, "bytes only");
+    memset(k, 0, sizeof *k);
+    (void)timbre_encode(&r->bank.user[i].profile, k->wire);
+    memcpy(k->name, e->names[i], sizeof k->name);
+    memcpy(k->listen, &e->listen[i], sizeof k->listen);
+    /* Without a soundstage the other fields mean nothing. */
+    if (e->bank[i].mode)
+        memcpy(k->bank, &e->bank[i], sizeof k->bank);
+    memcpy(k->tuning, e->tuning[i], sizeof k->tuning);
+}
+SETUP
+void timbre_keep(const struct timbre_editor *e, const struct timbre_runtime *r)
+{
+    timbre_profile_copy(&timbre_saved, e, r, e->selected);
+}
+SETUP
+bool timbre_changed(const struct timbre_editor *e, const struct timbre_runtime *r)
+{
+    struct timbre_kept now;
+    timbre_profile_copy(&now, e, r, e->selected);
+    return memcmp(&now, &timbre_saved, sizeof now) != 0;
+}
+SETUP
+static bool put_profile(struct timbre_editor *e, struct timbre_runtime *r, unsigned slot,
+                        const struct timbre_kept *k)
+{
+    unsigned i = slot - 1;
+    struct timbre_kept old;
+    struct timbre_profile v;
+    timbre_profile_copy(&old, e, r, slot);
+    if (memcmp(old.wire, k->wire, sizeof old.wire) &&
+        (!timbre_decode(&v, k->wire) || !timbre_commit(&r->bank, slot, r->bank.user[i].revision, &v)))
+        return false;
+    memcpy(e->names[i], k->name, sizeof k->name);
+    memcpy(&e->listen[i], k->listen, sizeof k->listen);
+    memcpy(&e->bank[i], k->bank, sizeof k->bank);
+    memcpy(e->tuning[i], k->tuning, sizeof k->tuning);
+    /* The remembered strength belongs to the sound that was replaced. */
+    if (memcmp(&old, k, sizeof old))
+        e->strength[i] = 0;
+    return true;
+}
+SETUP
+bool timbre_load(struct timbre_editor *e, struct timbre_runtime *r, unsigned slot)
+{
+    bool changed = timbre_changed(e, r);
+    if (changed && !put_profile(e, r, e->selected, &timbre_saved))
+        return false;
+    if (changed || e->selected != slot || e->bypass || e->genre || !timbre_slot_current(r, slot))
+        e->refresh = true;
+    e->selected = (uint8_t)slot;
+    e->bypass = e->genre = 0;
+    timbre_keep(e, r);
+    return true;
+}
+SETUP
+bool timbre_store(struct timbre_editor *e, struct timbre_runtime *r, unsigned slot)
+{
+    if (slot != e->selected) {
+        struct timbre_kept now;
+        timbre_profile_copy(&now, e, r, e->selected);
+        memcpy(now.name, e->names[slot - 1], sizeof now.name);
+        /* Both must fit before either changes. */
+        if (r->bank.user[slot - 1].revision == UINT32_MAX ||
+            r->bank.user[e->selected - 1].revision == UINT32_MAX ||
+            !put_profile(e, r, slot, &now) || !put_profile(e, r, e->selected, &timbre_saved))
+            return false;
+        /* The same sound from another slot. */
+        e->selected = (uint8_t)slot;
+        e->refresh = true;
+    }
+    timbre_keep(e, r);
+    return true;
+}
 SETUP
 struct measured_choice timbre_renderer(const struct timbre_editor *e, unsigned slot)
 {
@@ -540,8 +607,7 @@ void timbre_effective(const struct timbre_editor *e, unsigned slot, struct timbr
 {
     static const uint8_t preset[] = {0, 0, 1, 3, 6, 1, 2, 3, 4, 5, 6, 7, 5, 5, 5};
     const struct timbre_listen *l = &e->listen[slot - 1];
-    if (e->genre && e->genre<=GENRES)
-        genre_eq(p,e->genre);
+    p->genre = e->bypass ? 0 : e->genre;
     if (e->bypass)
         p->eq = false;
     for (unsigned i = 0; i < p->count; ++i)

@@ -275,9 +275,10 @@ static void full_record(void)
         ed.range_trim=(int16_t)(i%7 ? 0 : (int)(i%49)-24);
         ed.range_pivot=(uint8_t)(ed.range_trim ? i%255 : 0);
         struct timbre_editor want=ed;
+        timbre_keep(&ed,&run);
         saved.slot=ed.selected; saved.brightness=ed.brightness;
         CHECK(settings_save(&io,&saved,&session,&run)==SETTINGS_OK);
-        settings_snapshot(record,&session,&ed,&run);
+        settings_snapshot(record,&session,&ed,&run,SETTINGS_FLASH);
         CHECK(settings_same(record,&session,&ed,&run,true));
         bool extra=ed.high_range || ed.coax || ed.mic_off || ed.class_one || ed.genre ||
                    ed.mic_gain || ed.range_trim || ed.strength[0] || ed.strength[1] || ed.strength[2];
@@ -295,7 +296,7 @@ static void full_record(void)
     CHECK(settings_find(&io,base)==SETTINGS_OK);
     static struct timbre_editor original;
     original=ed;
-#define EDIT(change) do { ed=original; change; memcpy(record,base,sizeof record); \
+#define EDIT(change) do { ed=original; change; timbre_keep(&ed,&run); memcpy(record,base,sizeof record); \
         CHECK(!settings_same(record,&session,&ed,&run,true)); } while (0)
     ed.genre=0;
     EDIT(ed.selected=(uint8_t)(ed.selected%3+1)); EDIT(++ed.brightness); EDIT(ed.steps^=60^120);
@@ -313,7 +314,7 @@ static void full_record(void)
         session.stored[i][6]^=1;
         --run.bank.user[i].revision;
     }
-    ed=original; memcpy(record,base,sizeof record);
+    ed=original; timbre_keep(&ed,&run); memcpy(record,base,sizeof record);
     loss=3; mute=!mute;
     CHECK(settings_same(record,&session,&ed,&run,false));
     /* An EQ edit and its reversal leave another revision behind. */
@@ -330,7 +331,7 @@ static void full_record(void)
     run.bank.user[0].revision=0xff000000u;
     ed.high_range=true;
     ed.range_trim=0;
-    settings_snapshot(record,&session,&ed,&run);
+    settings_snapshot(record,&session,&ed,&run,SETTINGS_FLASH);
     CHECK(record[12]==255 && record[13]==255 && record[14]==255 && !record[15]);
     CHECK(settings_record_valid(seal(record)));
 
@@ -338,13 +339,14 @@ static void full_record(void)
     timbre_editor_defaults(&ed);
     run=(struct timbre_runtime){.state=IDLE};
     memset(session.stored,0,sizeof session.stored);
+    timbre_keep(&ed,&run);
     ed.high_range=true;
-    settings_snapshot(base,&session,&ed,&run);
+    settings_snapshot(base,&session,&ed,&run,SETTINGS_FLASH);
     CHECK(settings_record_valid(seal(base)));
     static const struct { uint16_t at; uint8_t value; } bad[]={
         {0,'X'},{3,'1'},{3,'2'},{3,'3'},{3,'5'},{8,0},{8,4},{9,101},{10,128},{11,17},
         {330,6},{330,7},{330,48},{331,2},{331,128},{332,0},{332,2},{333,90},{334,25},{335,2},{336,2},{337,201},
-        {338,4},{339,4},{340,2},{341,3},{342,2},{343,2},{344,0},{344,'a'},{352,15},{352,4},{353,20},{353,30},
+        {338,4},{339,4},{340,2},{341,3},{342,2},{343,2},{344,0},{344,'a'},{352,15},{353,20},{353,30},
         {354,121},{355,101},{355,10},{358,2},{479,5}};
     for (unsigned i=0;i<sizeof bad/sizeof *bad;++i) {
         memcpy(record,base,sizeof record);
@@ -379,7 +381,8 @@ static void full_record(void)
         f.owned[0]=f.owned[1]=true;
         ed.filter=(uint8_t)filter; ed.balance=9;
         ed.high_range=ed.mic_off=ed.class_one=ed.coax=false; ed.genre=ed.mic_gain=0;
-        settings_snapshot(f.bytes[1],&session,&ed,&run);
+        timbre_keep(&ed,&run);
+        settings_snapshot(f.bytes[1],&session,&ed,&run,SETTINGS_FLASH);
         CHECK(f.bytes[1][3]==(filter ? '3' : '2'));
         seal(f.bytes[1]);
         ed.high_range=ed.mic_off=ed.class_one=ed.coax=true; ed.genre=3; ed.mic_gain=9;
@@ -387,7 +390,7 @@ static void full_record(void)
         CHECK(!ed.high_range && !ed.mic_off && !ed.class_one && !ed.coax && !ed.genre && !ed.mic_gain);
     }
     /* A later version is not understood, nor overwritten while avoidable. */
-    f.bytes[1][3]='5';
+    f.bytes[1][3]='6';
     seal(f.bytes[1]);
     saved=(struct timbre_settings){0,1,25,false};
     CHECK(settings_load(&io,&saved,&session,&run)==SETTINGS_EMPTY);
@@ -401,6 +404,112 @@ static void full_record(void)
     saved.replace=true;
     CHECK(settings_save(&io,&saved,&session,&run)==SETTINGS_OK && settings_find(&io,record)==SETTINGS_OK);
     puts("PASS: all settings round trip, 4096 combinations, field limits, older and later versions");
+}
+
+/* What plays and what is saved. Unsaved changes survive a power cycle, and
+ * loading any profile drops them. */
+static void playing(void)
+{
+    static struct settings_flash f;
+    static struct timbre_editor ed;
+    static struct timbre_profiles session;
+    static struct timbre_runtime run;
+    static const uint8_t eq[PROFILE_BYTES]={1,1,0xa8,0xfd,0,0,0,0,0xe8,3,0xe8,3,0x58,2};
+    struct timbre_storage io=settings_fixture(&f);
+    struct timbre_settings saved={0,1,25,false};
+    uint8_t loss=100, record[SETTINGS_BYTES], before[SETTINGS_BYTES];
+    bool mute=false;
+    struct timbre_kept old, k;
+    f.owned[0]=f.owned[1]=true;
+    ed.loss=&loss; ed.mute=&mute; ed.selected=1; ed.brightness=25;
+    session.editor=&ed;
+    run.state=IDLE;
+    timbre_editor_defaults(&ed);
+    timbre_keep(&ed,&run);
+#define SAVE() do { saved.slot=ed.selected; CHECK(timbre_encode_banks(&session,&run) && \
+        settings_save(&io,&saved,&session,&run)==SETTINGS_OK && settings_find(&io,record)==SETTINGS_OK); } while (0)
+#define POWER_CYCLE() do { memset(&timbre_saved,0xa5,sizeof timbre_saved); memset(&run.bank,0,sizeof run.bank); \
+        timbre_editor_defaults(&ed); CHECK(settings_load(&io,&saved,&session,&run)==SETTINGS_OK); } while (0)
+    CHECK(!timbre_changed(&ed,&run));
+    SAVE();
+    CHECK(record[3]=='2');
+    timbre_profile_copy(&old,&ed,&run,1);
+    for (unsigned mode=0;mode<3;++mode) {
+        struct timbre_profile v;
+        /* 0 an EQ, 1 a soundstage, 2 only a name. */
+        if (mode==0) CHECK(timbre_decode(&v,eq) && timbre_commit(&run.bank,1,run.bank.user[0].revision,&v));
+        if (mode==1) ed.bank[0]=(struct measured_choice){1,M_EXPANSIVE,60,5,100,100,100};
+        if (mode==2) memcpy(ed.names[0],"NEW\0\0\0\0",8);
+        CHECK(timbre_changed(&ed,&run));
+        SAVE();
+        CHECK(record[3]=='5' && settings_record_valid(record));
+        /* Writing the same thing again uses no flash. */
+        unsigned generation=saved.generation;
+        SAVE();
+        CHECK(saved.generation==generation && settings_same(record,&session,&ed,&run,true));
+        timbre_profile_copy(&k,&ed,&run,1);
+        POWER_CYCLE();
+        struct timbre_kept again;
+        timbre_profile_copy(&again,&ed,&run,1);
+        CHECK(!memcmp(&k,&again,sizeof k) && !memcmp(&old,&timbre_saved,sizeof old) && timbre_changed(&ed,&run));
+        /* An updater gets the saved profile, the page what plays. */
+        CHECK(timbre_encode_banks(&session,&run));
+        settings_snapshot(before,&session,&ed,&run,SETTINGS_SAVED);
+        CHECK(before[3]=='2' && !before[16] && settings_record_valid(seal(before)));
+        settings_snapshot(before,&session,&ed,&run,SETTINGS_LIVE);
+        CHECK(before[3]=='2' && settings_record_valid(seal(before)));
+        /* Every damaged byte is noticed even with a good checksum of the rest. */
+        for (unsigned i=0;i<SETTINGS_BYTES;++i) {
+            record[i]^=1;
+            CHECK(!settings_record_valid(record));
+            record[i]^=1;
+        }
+        /* Loading the same profile goes back to the saved one. */
+        ed.refresh=false;
+        CHECK(timbre_load(&ed,&run,1) && ed.refresh && !timbre_changed(&ed,&run));
+        timbre_profile_copy(&again,&ed,&run,1);
+        CHECK(!memcmp(&old,&again,sizeof old));
+        SAVE();
+        CHECK(record[3]=='2');
+    }
+    /* Save as another profile. It keeps its own name and plays on. The one
+     * it came from is as it was. */
+    struct timbre_profile v;
+    CHECK(timbre_decode(&v,eq) && timbre_commit(&run.bank,1,run.bank.user[0].revision,&v));
+    ed.bank[0]=(struct measured_choice){1,M_30,100,8,100,100,100};
+    memcpy(ed.names[2],"THIRD\0\0",8);
+    CHECK(timbre_store(&ed,&run,3) && ed.selected==3 && ed.refresh && !timbre_changed(&ed,&run));
+    CHECK(!memcmp(ed.names[2],"THIRD\0\0",8) && ed.bank[2].mode==M_30 && run.bank.user[2].profile.count==1);
+    timbre_profile_copy(&k,&ed,&run,1);
+    CHECK(!memcmp(&k,&old,sizeof k));
+    SAVE();
+    CHECK(record[3]=='2' && record[8]==3);
+    /* Changes to another profile are not what plays. */
+    ed.bank[1]=(struct measured_choice){1,M_3D,100,0,100,100,100};
+    CHECK(!timbre_changed(&ed,&run));
+    /* Leaving a changed profile for another one drops the changes. */
+    ed.bank[2].mode=M_15;
+    ed.bypass=1;
+    CHECK(timbre_changed(&ed,&run) && timbre_load(&ed,&run,2) && ed.selected==2 && !ed.bypass);
+    CHECK(ed.bank[2].mode==M_30 && !timbre_changed(&ed,&run) && timbre_load(&ed,&run,3));
+    /* Save over the playing profile. */
+    ed.bank[2].mode=M_15;
+    CHECK(timbre_store(&ed,&run,3) && !timbre_changed(&ed,&run) && timbre_load(&ed,&run,3) && ed.bank[2].mode==M_15);
+    /* A custom scene leaves no room for both, so the saved profile stays. */
+    uint8_t wire[PROFILE_BYTES];
+    CHECK(timbre_encode(&run.bank.user[0].profile,wire));
+    wire[6]=1;
+    memcpy(wire+68,&timbre_presets[3],34);
+    CHECK(timbre_decode(&v,wire) && timbre_commit(&run.bank,1,run.bank.user[0].revision,&v));
+    ed.bank[2].mode=M_3D;
+    SAVE();
+    CHECK(record[3]=='2' && settings_same(record,&session,&ed,&run,true));
+    POWER_CYCLE();
+    CHECK(ed.selected==3 && ed.bank[2].mode==M_15 && !timbre_changed(&ed,&run));
+    CHECK(run.bank.user[0].profile.scene.enabled);
+    puts("PASS: what plays, load, save, unsaved changes over a power cycle");
+#undef SAVE
+#undef POWER_CYCLE
 }
 
 int main(void)
@@ -419,5 +528,6 @@ int main(void)
     storage();
     extended_preferences();
     full_record();
+    playing();
     return 0;
 }

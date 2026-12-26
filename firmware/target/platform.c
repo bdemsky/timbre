@@ -452,9 +452,7 @@ static bool poll_buttons(struct spv_target *t, uint32_t now)
                 } else
                 {
                     chord = 16;
-                    ed->selected = (uint8_t)(ed->selected % 3 + 1);
-                    ed->bypass = ed->genre = 0;
-                    ed->refresh = true;
+                    (void)timbre_load(ed, &u->app.runtime, ed->selected % 3 + 1);
                 }
             }
             s->pending = s->held = false;
@@ -858,6 +856,7 @@ bool spv_start_serial(struct spv_target *target, const struct spv_io *io,
             ed->bank[0] = (struct measured_choice){1, M_DRY, 0, 30, 100, 100, 100};
             ed->bank[1] = (struct measured_choice){1, M_30, 100, 30, 100, 100, 100};
             ed->bank[2] = (struct measured_choice){1, M_3D, 100, 30, 100, 100, 100};
+            timbre_keep(ed, &target->usb.app.runtime);
             target->buttons_ready = button_inputs(&target->usb);
         }
     } else if (!spv_attach(&target->usb, &bus, board))

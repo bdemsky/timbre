@@ -73,12 +73,13 @@ GENRES = ('Jazz','Pop','Rock','Dance','R&B','Classic','Hip-hop')
 
 
 def live_dsp(report):
-    """DIAG extensions are absent on earlier devices. Idle has no live stages."""
+    """DIAG extensions are absent on earlier devices. Idle has no live stages.
+    A preset adds three filters to the ten bands of a profile."""
     version, bands, flags, mode = report[56:60]
     if not any((version, bands, flags, mode)):
         return None
     measured = bool(flags & 1)
-    if (version != 1 or bands > 10 or flags & 128 or mode >= len(RENDERERS) or
+    if (version != 1 or bands > 13 or flags & 128 or mode >= len(RENDERERS) or
             (measured and flags & 6) or (mode and not measured) or
             (not report[27] and (bands or flags or mode))):
         raise ValueError('Invalid live DSP report')
@@ -118,8 +119,7 @@ def validate_listening(slot,v):
     mode,strength,trim,*levels=(v[k] for k in LISTEN)
     if (not 0<=mode<len(MODES) or not 0<=trim<=120 or
             any(x not in range(0,101,20) for x in [strength,*levels]) or
-            (mode<=1)!=(strength==0) or (mode>=12 and strength!=100) or
-            (mode==4 and slot!=3)):
+            (mode<=1)!=(strength==0) or (mode>=12 and strength!=100)):
         raise ValueError('Invalid listening selection')
     return bytes(v[k] for k in LISTEN)
 
@@ -131,6 +131,8 @@ def pack_personal(band):
 
 class Client:
     uac = 2
+    edited=None
+
     def hello(self):
         self.token=secrets.token_bytes(8)
         a=self.send(request(self.token))
@@ -157,6 +159,8 @@ class Client:
             raise ValueError(ERRORS[a[25]] if a[25]<len(ERRORS) else 'Invalid status')
         if op not in (6,18,24) and number(a,20)!=rev+(op==4):
             raise ValueError('Unexpected revision')
+        if op==4 or op in (15,19,21,23) and payload[:1]==b'\1':
+            self.edited=(self.edited or set())|{slot}
         return a
 
     def hardware(self):
@@ -269,8 +273,34 @@ class Client:
         if genre_name(self.ask(16,1,rev)) != name:
             raise ValueError('Genre readback mismatch')
 
+    def keep(self,slot=None):
+        """What plays and whether it was saved. With a slot, save it there.
+        None from firmware without separate saved profiles."""
+        try:
+            a=self.ask(15,slot or 1,self.diag(slot or 1)['revision'],payload=b'\2KEEP'+bytes([slot is not None]))
+        except ValueError as exc:
+            if str(exc)!='range':
+                raise
+            return None
+        if a[26]!=1 or a[27]>1 or not 1<=a[28]<=len(SLOTS):
+            raise ValueError('Unsupported profile report')
+        return dict(changed=bool(a[27]),selected=a[28],timbre='.'.join(map(str,a[29:32])))
+
+    def settle(self):
+        """The DAC tries out changes to the profile that plays until they are
+        saved. A command that changes a profile means to save it."""
+        edited,self.edited=self.edited,None
+        if edited:
+            now=self.keep()
+            if now and now['changed'] and now['selected'] in edited:
+                self.keep(now['selected'])
+
+    def load(self,slot,rev=None):
+        self.settle()
+        self.ask(12,slot,self.diag(slot)['revision'] if rev is None else rev)
+
     def select(self,slot):
-        self.ask(12,slot,self.diag(slot)['revision'])
+        self.load(slot)
         settings=self.settings()
         if settings['selected']!=slot or settings['bypass'] or settings.get('genre'):
             raise ValueError('Selection readback mismatch')

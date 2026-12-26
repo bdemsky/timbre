@@ -587,7 +587,11 @@ static int rounded(float x)
     return (int)(x + (x < 0 ? -0.5f : 0.5f));
 }
 
-static bool encode(const struct timbre_profile *v, uint8_t *p)
+/* Only control commands and saving need this. Keep it in flash. */
+#ifdef __riscv
+__attribute__((noinline, section(".text.session_setup")))
+#endif
+bool timbre_encode(const struct timbre_profile *v, uint8_t p[PROFILE_BYTES])
 {
     if (!timbre_profile_valid(v))
         return false;
@@ -610,7 +614,7 @@ static bool encode(const struct timbre_profile *v, uint8_t *p)
 bool timbre_encode_banks(struct timbre_profiles *s, const struct timbre_runtime *r)
 {
     for (unsigned i = 0; i < TIMBRE_SLOTS; ++i)
-        if (!encode(&r->bank.user[i].profile, s->stored[i]))
+        if (!timbre_encode(&r->bank.user[i].profile, s->stored[i]))
             return false;
     return true;
 }
@@ -643,7 +647,7 @@ __attribute__((noinline, section(".text.session_setup")))
 static bool present(const struct timbre_service *s, const struct timbre_runtime *r, unsigned slot,
                     uint8_t raw[PROFILE_BYTES])
 {
-    return s->editor && slot && slot <= TIMBRE_SLOTS && encode(&r->bank.user[slot - 1].profile, raw);
+    return s->editor && slot && slot <= TIMBRE_SLOTS && timbre_encode(&r->bank.user[slot - 1].profile, raw);
 }
 
 #ifdef __riscv
@@ -705,6 +709,7 @@ bool timbre_reset(struct timbre_service *s, struct timbre_runtime *r)
         if (!replace(s, r, slot, flat, false))
             return false;
     timbre_editor_reset(s->editor);
+    timbre_keep(s->editor, r);
     return true;
 }
 
@@ -791,7 +796,7 @@ bool timbre_report(struct timbre_service *s, struct timbre_runtime *r, uint32_t 
             return false;
         unsigned slot = q[18];
         if (q[8] == OMEL_READ_BANK && slot && slot <= TIMBRE_SLOTS &&
-            !encode(&r->bank.user[slot - 1].profile, session->stored[slot - 1]))
+            !timbre_encode(&r->bank.user[slot - 1].profile, session->stored[slot - 1]))
             return false;
         if (!profile_response(session, r, q, n, out))
             return false;

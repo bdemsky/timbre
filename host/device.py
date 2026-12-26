@@ -107,6 +107,8 @@ class Reader(Client):
                     (q[8] == 16 and int.from_bytes(q[26:28], 'little') not in (1,2,4,8,16,32,64,128,256,512)) or
                     (q[8]==16 and q[27]==2 and (q[18]!=1 or any(q[28:37]) or q[37]>7 or any(q[38:60])))):
                 raise ValueError('Edit unavailable')
+        elif len(q) == 64 and q[8] == 15 and q[25:60] == b'\0\2KEEP'+bytes(28):
+            pass
         elif (len(q) != 64 or q[8] not in (1, 2, 6, 8, 9, 13, 15, 16, 17, 19, 20, 21, 23, 24)
                 or any(q[25:60]) or (q[8] == 24 and (q[19] in (3, 4) or q[19] > 120
                     or (q[19] >= 96 and (q[18] != 1 or any(q[20:24])))))):
@@ -244,6 +246,8 @@ def session(*, write=False, download=False, port=None, class_target=None, spdif=
                 reader.spdif_target = spdif
                 reader.journal_mode = journal
                 yield reader
+                if write:
+                    reader.settle()
             finally:
                 p.stdin.close()
                 try:
@@ -338,7 +342,8 @@ def query(command, *, slot='USER1'):
         return snapshot()
     with session() as c:
         if command == 'protocol':
-            return dict(api=1, firmware=c.version, capabilities=c.caps, simulated=False, uac=c.uac)
+            now = c.keep() if c.caps & 16 else None
+            return dict(api=1, timbre=now and now['timbre'], protocol=c.version, capabilities=c.caps, simulated=False, uac=c.uac)
         if command in ('info','read','eq-show','compare'):
             settings = c.settings()
             if not 1 <= settings['selected'] <= len(SLOTS):
@@ -410,7 +415,6 @@ def edit(command, *, slot, revision, value=None, select_after=False, label=None,
         bank, mode, strength, trim, *gains = value
         if (bank != 1 or mode >= len(RENDERERS) or strength not in range(0,101,20)
                 or (mode <= 1) != (strength == 0) or trim > 120 or max(gains) > 100
-                or (mode == 14 and i != 3)
                 or ((2 <= mode <= 4 or mode >= 15) and strength != 100)):
             raise ValueError('Invalid measured renderer choice')
     elif command == 'listen':
@@ -476,7 +480,7 @@ def edit(command, *, slot, revision, value=None, select_after=False, label=None,
                 if label is not None:
                     c.name(i, revision, label)
                 if select_after:
-                    c.ask(12, i, revision)
+                    c.load(i, revision)
             except (OSError, ValueError, RuntimeError, EOFError) as exc:
                 raise ValueError(f'EQ committed at revision {revision}. '
                                  f'Follow-up edit unconfirmed. Refresh before retrying. {exc}') from exc
@@ -493,7 +497,8 @@ def edit(command, *, slot, revision, value=None, select_after=False, label=None,
         elif command == 'genre':
             c.genre(value,revision)
         elif command == 'select':
-            c.ask(12, i, revision)
+            c.load(i, revision)
+            revision = c.diag(i)['revision']
         elif global_edit:
             if command == 'steps':
                 before = c.settings()

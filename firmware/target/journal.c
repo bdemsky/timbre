@@ -118,7 +118,7 @@ static bool remember(struct spv_journal *j)
     struct application *a=&j->target->usb.app;
     struct timbre_service *s=&a->usb.service;
     if (!timbre_encode_banks(&s->session,&a->runtime)) return false;
-    settings_snapshot(j->record,&s->session,s->editor,&a->runtime);
+    settings_snapshot(j->record,&s->session,s->editor,&a->runtime,SETTINGS_FLASH);
     j->settings.slot=s->editor->selected;
     j->settings.brightness=s->editor->brightness;
     return true;

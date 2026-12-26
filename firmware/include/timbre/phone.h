@@ -11,9 +11,10 @@
  * answered while the host has the microphone open. If USB offers none, the
  * first request until power off makes the DAC reconnect with one. */
 enum { PHONE_MAGIC=0xa1, PHONE_PART_BANDS=4, PHONE_SCENE_PART=27,
-       PHONE_FEATURES=1 }; /* In the answer. Zero from firmware that ends at PHONE_READ. */
+       PHONE_FEATURES=2 }; /* In the answer. Zero from firmware that ends at PHONE_READ. */
 enum phone_operation { PHONE_SELECT=1, PHONE_EQ_ENABLE=2, PHONE_LISTEN=3, PHONE_EQ=4, PHONE_READ=5,
-                       PHONE_EDIT=6, PHONE_EQ_SLOT=7, PHONE_SCENE=8, PHONE_RESET=9, PHONE_MIC=10 };
+                       PHONE_EDIT=6, PHONE_EQ_SLOT=7, PHONE_SCENE=8, PHONE_RESET=9, PHONE_MIC=10,
+                       PHONE_KEEP=11 };
 struct phone {
     struct link link;
     unsigned rate;

@@ -2,6 +2,11 @@
 #include "timbre/settings.h"
 #include "timbre/service.h"
 #include <string.h>
+#ifdef __riscv
+#define SETTINGS_CODE __attribute__((noinline,section(".text.session_setup")))
+#else
+#define SETTINGS_CODE
+#endif
 
 enum { BODY=12+TIMBRE_SLOTS*(4+PROFILE_BYTES), PREFS=332, SLOT=45, CRC_OFFSET=480, SEAL=484 };
 _Static_assert(BODY+2==PREFS && PREFS+12+TIMBRE_SLOTS*SLOT+1==CRC_OFFSET && SEAL+4==SETTINGS_BYTES,"settings size");
@@ -37,6 +42,9 @@ static uint32_t crc(const uint8_t *p)
  *   15, 121, 227  range correction, see range_pack
  * The last three are the top bytes of the slot revisions in older versions.
  * A revision only orders edits, so version 4 keeps 24 bits of it.
+ * OMS5 is OMS4 for a selected profile with changes that were not saved. The
+ * slot has what plays, and the saved version is where the three scenes would
+ * be. So it needs profiles without a scene and an unchanged personal EQ.
  * Personal coefficients use the OMEL little-endian wire representation.
  * Never persist a pointer, live volume, mute state, DSP delay line, meter
  * or transaction token. */
@@ -97,20 +105,20 @@ static void range_unpack(struct timbre_editor *e, const uint8_t in[3])
 }
 static void range_read(uint8_t out[3], const uint8_t *p)
 {
-    for (unsigned i=0;i<3;++i) out[i]=p[3]=='4' ? p[range_at[i]] : 0;
+    for (unsigned i=0;i<3;++i) out[i]=p[3]>='4' ? p[range_at[i]] : 0;
 }
 static uint32_t revision(const uint8_t *p, unsigned slot)
 {
     uint32_t n=get(p+12+slot*(4+PROFILE_BYTES));
-    return p[3]=='4' ? n&0xffffffu : n;
+    return p[3]>='4' ? n&0xffffffu : n;
 }
 /* After the header. A capped revision still marks the slot as set. */
 static void put_revision(uint8_t *p, unsigned slot, uint32_t n)
 {
     uint8_t *q=p+12+slot*(4+PROFILE_BYTES), top=q[3];
-    if (p[3]=='4' && n>0xffffffu) n=0xffffffu;
+    if (p[3]>='4' && n>0xffffffu) n=0xffffffu;
     put(q,n);
-    if (p[3]=='4') q[3]=top;
+    if (p[3]>='4') q[3]=top;
 }
 static bool extras(const uint8_t *p)
 {
@@ -130,6 +138,28 @@ static bool extras_valid(const uint8_t *p)
            !(p[10]>>4 && p[PREFS+8]);
 }
 
+SETTINGS_CODE
+static bool slot_valid(const uint8_t *q)
+{
+    if (!q[0]) return false;
+    for (unsigned j=0;j<8;++j)
+        if (q[j] && ((j && !q[j-1]) || q[j]<32 || q[j]>126 ||
+                     (q[j]>='a' && q[j]<='z'))) return false;
+    unsigned mode=q[8], strength=q[9];
+    if (mode>14 || strength>100 || strength%20 ||
+        ((mode<=1)!=(strength==0)) || (mode>=12 && strength!=100) || q[10]>120)
+        return false;
+    for (unsigned j=11;j<14;++j) if (q[j]>100 || q[j]%20) return false;
+    struct measured_choice m;
+    memcpy(&m,q+14,sizeof m);
+    if (m.version) {
+        if (!measured_valid(m)) return false;
+    } else {
+        for (unsigned j=15;j<21;++j) if (q[j]) return false;
+    }
+    return personal_valid(q+21);
+}
+
 static bool preferences_valid(const uint8_t *p)
 {
     if (!p[0]) {
@@ -139,27 +169,50 @@ static bool preferences_valid(const uint8_t *p)
     if (p[0]!=KEMAR_VERSION || (p[1]!=60 && p[1]!=120) || p[2]>24 ||
         p[3]>1 || p[4]>1 || p[5]>200 || p[6]>3 || p[7]>3 || p[8]>1 ||
         p[9]>2 || p[10]>1 || p[11]>1 || p[CRC_OFFSET-PREFS-1]>4) return false;
-    for (unsigned i=0;i<TIMBRE_SLOTS;++i) {
-        const uint8_t *q=p+12+i*SLOT;
-        if (!q[0]) return false;
-        for (unsigned j=0;j<8;++j)
-            if (q[j] && ((j && !q[j-1]) || q[j]<32 || q[j]>126 ||
-                         (q[j]>='a' && q[j]<='z'))) return false;
-        unsigned mode=q[8], strength=q[9];
-        if (mode>14 || (mode==4 && i!=2) || strength>100 || strength%20 ||
-            ((mode<=1)!=(strength==0)) || (mode>=12 && strength!=100) || q[10]>120)
-            return false;
-        for (unsigned j=11;j<14;++j) if (q[j]>100 || q[j]%20) return false;
-        struct measured_choice m;
-        memcpy(&m,q+14,sizeof m);
-        if (m.version) {
-            if (!measured_valid(m) || (m.mode==M_EXPANSIVE && i!=2)) return false;
-        } else {
-            for (unsigned j=15;j<21;++j) if (q[j]) return false;
-        }
-        if (!personal_valid(q+21)) return false;
-    }
+    for (unsigned i=0;i<TIMBRE_SLOTS;++i) if (!slot_valid(p+12+i*SLOT)) return false;
     return true;
+}
+
+/* The saved version in OMS5: filters and preamp, then name, listening and
+ * renderer. The rest of the room is zero. */
+enum { SCENE_AT=PROFILE_BYTES-SCENE_BYTES, KEPT=SCENE_AT+SLOT-24 };
+_Static_assert(KEPT<=TIMBRE_SLOTS*SCENE_BYTES && sizeof(struct timbre_kept)==PROFILE_BYTES+SLOT,
+               "room for one profile");
+static unsigned spare(unsigned i)
+{
+    return 12+(i/SCENE_BYTES)*(4+PROFILE_BYTES)+4+SCENE_AT+i%SCENE_BYTES;
+}
+static unsigned kept_at(unsigned i)
+{
+    return i<SCENE_AT ? i : i+SCENE_BYTES;
+}
+SETTINGS_CODE
+static bool kept_unpack(struct timbre_kept *k, const uint8_t *p)
+{
+    uint8_t *q=(uint8_t *)k;
+    memset(k,0,sizeof *k);
+    if (p[3]!='5') return false;
+    for (unsigned i=0;i<KEPT;++i) q[kept_at(i)]=p[spare(i)];
+    memcpy(k->tuning,p+PREFS+12+(p[8]-1u)*SLOT+SLOT-24,sizeof k->tuning);
+    return true;
+}
+SETTINGS_CODE
+static bool kept_valid(const uint8_t *p)
+{
+    struct timbre_kept k;
+    struct timbre_profile profile;
+    if (!kept_unpack(&k,p)) return true;
+    const uint8_t *live=p+12+(p[8]-1u)*(4+PROFILE_BYTES)+4, *prefs=(const uint8_t *)&k+PROFILE_BYTES;
+    for (unsigned i=KEPT;i<TIMBRE_SLOTS*SCENE_BYTES;++i) if (p[spare(i)]) return false;
+    for (unsigned i=0;i<TIMBRE_SLOTS;++i) if (p[12+i*(4+PROFILE_BYTES)+4+6]) return false;
+    /* Only for a profile that differs, so each content has one encoding. */
+    return p[PREFS] && !k.wire[6] && slot_valid(prefs) && timbre_decode(&profile,k.wire) &&
+           (memcmp(k.wire,live,SCENE_AT) || memcmp(prefs,p+PREFS+12+(p[8]-1u)*SLOT,SLOT));
+}
+static void bank_read(uint8_t wire[PROFILE_BYTES], const uint8_t *p, unsigned slot)
+{
+    memcpy(wire,p+12+slot*(4+PROFILE_BYTES)+4,PROFILE_BYTES);
+    if (p[3]=='5') memset(wire+SCENE_AT,0,SCENE_BYTES);
 }
 
 static void unpack(struct timbre_editor *e, const uint8_t *record)
@@ -208,18 +261,18 @@ static uint8_t version(const uint8_t *p, const uint8_t range[3])
 
 bool settings_record_valid(const uint8_t *p)
 {
-    uint8_t range[3];
+    uint8_t range[3], wire[PROFILE_BYTES];
     if (!p) return false;
     range_read(range,p);
-    if (p[3]!=version(p,range) || !get(p+4) || !p[8] || p[8]>TIMBRE_SLOTS || p[9]>100 ||
-        !extras_valid(p) || !preferences_valid(p+PREFS) || !sealed(p)) return false;
+    if ((p[3]!='5' && p[3]!=version(p,range)) || !get(p+4) || !p[8] || p[8]>TIMBRE_SLOTS || p[9]>100 ||
+        !extras_valid(p) || !preferences_valid(p+PREFS) || !sealed(p) || !kept_valid(p)) return false;
     for (unsigned i=0;i<TIMBRE_SLOTS;++i) {
-        const uint8_t *q=p+12+i*(4+PROFILE_BYTES);
         struct timbre_profile profile;
-        if (!timbre_decode(&profile,q+4)) return false;
+        bank_read(wire,p,i);
+        if (!timbre_decode(&profile,wire)) return false;
         if (!revision(p,i))
             for (unsigned k=0;k<PROFILE_BYTES;++k)
-                if (q[k+4]) return false;
+                if (wire[k]) return false;
     }
     return true;
 }
@@ -277,12 +330,12 @@ enum settings_result settings_load(const struct timbre_storage *io, struct timbr
     if (status!=SETTINGS_OK) return status;
     /* newest validated all entries in this immutable RAM snapshot. */
     for (unsigned i=0;i<TIMBRE_SLOTS;++i) {
-        const uint8_t *q=p+12+i*(4+PROFILE_BYTES);
-        memcpy(s->stored[i],q+4,PROFILE_BYTES);
+        bank_read(s->stored[i],p,i);
         r->bank.user[i].revision=revision(p,i);
-        (void)timbre_decode(&r->bank.user[i].profile,q+4);
+        (void)timbre_decode(&r->bank.user[i].profile,s->stored[i]);
     }
     unpack(s->editor,p);
+    if (s->editor && !kept_unpack(&timbre_saved,p)) timbre_keep(s->editor,r);
     *settings=(struct timbre_settings){get(p+4),p[8],p[9],false};
     return SETTINGS_OK;
 }
@@ -304,35 +357,39 @@ static __attribute__((noinline)) enum settings_result commit_record(
     return SETTINGS_OK;
 }
 
-/* Everything outside the three EQ banks. Revisions are not content. */
-static bool same_preferences(const uint8_t *p, const struct timbre_settings *settings,
-                             const struct timbre_editor *e)
-{
-    uint8_t range[3], old[3];
-    range_read(old,p);
-    range_pack(range,e);
-    if (memcmp(range,old,3)) return false;
-    uint8_t head[BODY+2]={0}, prefs[CRC_OFFSET-PREFS]={0};
-    pack_extras(head,e);
-    pack(prefs,e);
-    return settings->slot==p[8] && settings->brightness==p[9] &&
-           !memcmp(head+10,p+10,2) && !memcmp(head+BODY,p+BODY,2) &&
-           !memcmp(p+PREFS,prefs,sizeof prefs);
-}
-
-static bool same_banks(const uint8_t *p, const struct timbre_profiles *s,
-                       const struct timbre_runtime *r)
+SETTINGS_CODE
+static bool scenes(const struct timbre_runtime *r)
 {
     for (unsigned i=0;i<TIMBRE_SLOTS;++i) {
-        const uint8_t *q=p+12+i*(4+PROFILE_BYTES);
-        if (!revision(p,i)!=!r->bank.user[i].revision || memcmp(q+4,s->stored[i],PROFILE_BYTES))
-            return false;
+        const uint8_t *q=(const uint8_t *)&r->bank.user[i].profile.scene;
+        for (unsigned k=0;k<SCENE_BYTES;++k) if (q[k]) return true;
     }
-    return true;
+    return false;
+}
+/* The saved version of a profile with changes, beside them or in their place.
+ * True if the record has both. Without room the saved one matters more. */
+SETTINGS_CODE
+static bool kept_pack(uint8_t *p, const struct timbre_editor *e, const struct timbre_runtime *r,
+                      enum settings_view view)
+{
+    if (!e || view==SETTINGS_LIVE || !p[8] || p[8]!=e->selected || !timbre_changed(e,r)) return false;
+    const struct timbre_kept *k=&timbre_saved;
+    const uint8_t *q=(const uint8_t *)k;
+    unsigned slot=e->selected-1u;
+    uint8_t *prefs=p+PREFS+12+slot*SLOT;
+    if (view==SETTINGS_FLASH && !k->wire[6] && !scenes(r) &&
+        !memcmp(prefs+SLOT-24,k->tuning,sizeof k->tuning)) {
+        for (unsigned i=0;i<KEPT;++i) p[spare(i)]=q[kept_at(i)];
+        return true;
+    }
+    memcpy(p+12+slot*(4+PROFILE_BYTES)+4,k->wire,PROFILE_BYTES);
+    memcpy(prefs,q+PROFILE_BYTES,SLOT);
+    return false;
 }
 
 static void pack_body(uint8_t *p,const struct timbre_settings *settings,
-                      const struct timbre_profiles *s,const struct timbre_editor *e,const struct timbre_runtime *r)
+                      const struct timbre_profiles *s,const struct timbre_editor *e,
+                      const struct timbre_runtime *r,enum settings_view view)
 {
     memset(p,0,SETTINGS_BYTES);
     put(p+4,settings->generation);
@@ -344,19 +401,33 @@ static void pack_body(uint8_t *p,const struct timbre_settings *settings,
     }
     pack(p+PREFS,e);
     pack_extras(p,e);
+    bool both=kept_pack(p,e,r,view);
     uint8_t range[3]={0};
     if (e) range_pack(range,e);
     memcpy(p,"OMS",3);
-    p[3]=version(p,range);
-    if (p[3]=='4') for (unsigned i=0;i<3;++i) p[range_at[i]]=range[i];
+    p[3]=both ? '5' : version(p,range);
+    if (p[3]>='4') for (unsigned i=0;i<3;++i) p[range_at[i]]=range[i];
     for (unsigned i=0;i<TIMBRE_SLOTS;++i) put_revision(p,i,r->bank.user[i].revision);
 }
 
+/* Generation, checksum and the numbers of revisions are not content. */
+static bool same_content(const uint8_t *a, const uint8_t *b, bool banks)
+{
+    if (a[3]!=b[3] || memcmp(a+8,b+8,4) || memcmp(a+BODY,b+BODY,CRC_OFFSET-BODY)) return false;
+    for (unsigned i=0;i<TIMBRE_SLOTS;++i) {
+        unsigned at=12+i*(4+PROFILE_BYTES);
+        if (!revision(a,i)!=!revision(b,i) || (a[3]>='4' && a[at+3]!=b[at+3]) ||
+            (banks && memcmp(a+at+4,b+at+4,PROFILE_BYTES))) return false;
+    }
+    return true;
+}
+
 void settings_snapshot(uint8_t record[SETTINGS_BYTES], const struct timbre_profiles *s,
-                       const struct timbre_editor *e, const struct timbre_runtime *r)
+                       const struct timbre_editor *e, const struct timbre_runtime *r,
+                       enum settings_view view)
 {
     const struct timbre_settings now={1,e->selected,e->brightness,false};
-    pack_body(record,&now,s,e,r);
+    pack_body(record,&now,s,e,r,view);
 }
 
 __attribute__((noinline))
@@ -364,7 +435,7 @@ bool settings_page(struct timbre_profiles *s, const struct timbre_runtime *r, un
 {
     uint8_t p[SETTINGS_BYTES];
     if (!s->editor || page>=SETTINGS_PAGES || !timbre_encode_banks(s,r)) return false;
-    settings_snapshot(p,s,s->editor,r);
+    settings_snapshot(p,s,s->editor,r,SETTINGS_SAVED);
     put(p+SEAL-4,crc(p));
     memcpy(p+SEAL,"DONE",4);
     unsigned at=34*page, n=SETTINGS_BYTES-at;
@@ -377,20 +448,19 @@ uint32_t settings_hash(const struct timbre_profiles *s, const struct timbre_edit
                        const struct timbre_runtime *r)
 {
     uint8_t p[SETTINGS_BYTES];
-    settings_snapshot(p,s,e,r);
+    settings_snapshot(p,s,e,r,SETTINGS_FLASH);
     return crc(p);
 }
 
 bool settings_same(uint8_t *record, const struct timbre_profiles *s, const struct timbre_editor *e,
                    const struct timbre_runtime *r, bool banks)
 {
-    const struct timbre_settings now={0,e->selected,e->brightness,false};
-    if (!same_preferences(record,&now,e)) return false;
+    uint8_t p[SETTINGS_BYTES];
+    settings_snapshot(p,s,e,r,SETTINGS_FLASH);
     bool edited=false;
     for (unsigned i=0;i<TIMBRE_SLOTS;++i)
         edited=edited || revision(record,i)!=r->bank.user[i].revision;
-    if (!edited) return true;
-    if (!banks || !same_banks(record,s,r)) return false;
+    if ((edited && !banks) || !same_content(record,p,edited)) return false;
     /* Changed and changed back. Remember that these were compared. */
     for (unsigned i=0;i<TIMBRE_SLOTS;++i)
         put_revision(record,i,r->bank.user[i].revision);
@@ -409,14 +479,16 @@ enum settings_result settings_save(const struct timbre_storage *io, struct timbr
     if (status!=SETTINGS_OK && status!=SETTINGS_EMPTY && !replace) return status;
     uint32_t found=status==SETTINGS_OK ? get(p+4) : 0;
     if (!settings->replace && settings->generation!=found) return SETTINGS_STALE;
-    if (status==SETTINGS_OK && same_preferences(p,settings,s->editor) && same_banks(p,s,r))
-        return SETTINGS_OK;
+    uint8_t now[SETTINGS_BYTES];
+    pack_body(now,settings,s,s->editor,r,SETTINGS_FLASH);
+    if (status==SETTINGS_OK && same_content(p,now,true)) return SETTINGS_OK;
     /* Two records claiming one generation. Exceed both. */
     if (replace && settings_record_valid(p)) found=get(p+4);
     if (found==UINT32_MAX) return SETTINGS_INVALID;
     struct timbre_settings next=*settings;
     next.generation=found+1;
-    pack_body(p,&next,s,s->editor,r);
+    memcpy(p,now,sizeof p);
+    put(p+4,next.generation);
     put(p+CRC_OFFSET,crc(p));
     memcpy(p+SEAL,"DONE",4);
     if (!settings_record_valid(p)) return SETTINGS_INVALID;

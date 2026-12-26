@@ -3,6 +3,7 @@
 const PHONE_MODES=['Dry','30° speakers','Panorama 3D'];
 const phoneCommands={
   select:slot=>[[0xa1,1,slot]],
+  save:slot=>[[0xa1,11,slot]], // needs PHONE_FEATURES 2
   eqEnable:on=>[[0xa1,2,on?1:0]],
   listen:(slot,mode)=>[[0xa1,3,slot,mode]],
   read:nonce=>[[0xa1,5,nonce]],

@@ -226,42 +226,6 @@ function parseAutoEQ(text) {
 // and active renderer status, which can differ while the preferences match.
 const modeLabels=['Off','Dry','Natural','Wide','Expansive','Studio','Room','Panorama',
   'Deep','Front','XL','Panorama 3D','Direct 15°','Direct 30°','Direct 75°'];
-function profileDifferences(profiles) {
-  const slots=['USER1','USER2','USER3'].map(k=>profiles[k]);
-  const rows=[];
-  const add=(name,read)=>{
-    const values=slots.map(read);
-    if (new Set(values).size>1) rows.push([name,...values]);
-  };
-  const on=x=>x?'On':'Off';
-  add('EQ',s=>on(s.profile.eq));
-  add('Preamp',s=>s.profile.preamp_db+' dB');
-  for(let i=0;i<10;i++) add('Band '+(i+1),s=>{
-    const b=s.profile.bands[i];
-    return b?b.kind+' · '+b.hz+' Hz · Q '+b.q+' · '+b.db+' dB':'—';
-  });
-  add('Spatial',s=>on(s.profile.spatial));
-  add('Crossfeed',s=>String(s.profile.crossfeed));
-  const keys=new Set(slots.flatMap(s=>Object.keys(s.profile.scene || {})));
-  for (const key of keys) add('Scene · '+key.replaceAll('_',' '),s=>
-    s.profile.scene?String(s.profile.scene[key]):'—');
-  if(!slots.every(s=>s.listening && s.personal && s.renderer)) return rows;
-  add('Listening mode',s=>modeLabels[s.listening.mode] ?? 'Unknown '+s.listening.mode);
-  add('Mode strength',s=>s.listening.strength+'%');
-  add('Mode trim',s=>-s.listening.trim_tenths/10+' dB');
-  add('EQ strength',s=>s.listening.eq+'%');
-  add('Depth',s=>s.listening.depth+'%');
-  add('Room',s=>s.listening.room+'%');
-  add('Renderer',s=>s.renderer.selected);
-  add('Renderer trim',s=>-s.renderer.trim_tenths/10+' dB');
-  for(const [key,title] of Object.entries({strength:'Renderer strength',direct:'Direct',early:'Early',late:'Late'}))
-    add(title,s=>s.renderer[key]+'%');
-  for(let i=0;i<6;i++) add('Personal · '+(i<3?'L':'R')+(i%3+1),s=>{
-    const [hz,q,db]=s.personal[i];
-    return hz?hz+' Hz · Q '+q/10+' · '+db/10+' dB':'Off';
-  });
-  return rows;
-}
 
 // Uniform-frequency integration of |H|² estimates relative white-input RMS.
 // The current trims are included so matching can only lower the other slots.

@@ -44,7 +44,7 @@ def settings(raw):
         bank(0)[68:102]==struct.pack('34B',*[v&255 for f in order for v in f],*[0]*9) and
         slot(1)[14:21]==bytes([1,38,100,30,90,80,70]) and slot(1)[21:45]==b''.join(struct.pack('<HBb',*b) for b in personal) and
         slot(2)[8:14]==bytes([7,60,12,80,20,40]) and slot(2)[:8]==b'NIGHT 1\0' and
-        live[1:4]==bytes([31,0,1]) and live[5]==5 and live[6]==4 and live[16]==1 and not live[17]&1)
+        live[1:4]==bytes([31,0,1]) and live[5]==5 and live[6]==4 and live[16]==2 and not live[17]&1)
 def sound(rate):
     raw = subprocess.run(['node','-e',script,json.dumps([sources,rate,eq])],check=True,stdout=subprocess.PIPE).stdout
     return np.frombuffer(raw,'<f4').astype(float)

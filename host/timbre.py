@@ -87,12 +87,16 @@ def main(argv=None):
     commands.add_parser('buttons', help='Read cached button contacts, last gesture and HID delivery state')
     commands.add_parser('accessory', help='Read boot ADC2 and the last valid GPIO scan, if available')
     commands.add_parser('diagnostics', help='Read Idle clock and converter captures')
+    store = commands.add_parser('store', allow_abbrev=False,
+                                help='Save what plays as USER1, USER2 or USER3 and go on with that profile')
+    store.add_argument('value', choices=SLOTS)
+    store.add_argument('--yes', action='store_true', help='Replace that profile')
     commands.add_parser('snapshot', help='Read status and all three user profiles')
     for name in ('profile','open-read'):
         profile = commands.add_parser(name, help='Inspect one user slot'+(' with live telemetry' if name == 'open-read' else ''))
         profile.add_argument('--slot', choices=SLOTS, default=SLOTS[0])
     commands.add_parser('backup', help='Export settings and user profiles').add_argument('file', nargs='?', help='New file')
-    select = commands.add_parser('slot', allow_abbrev=False, help='Select a USER slot or bypass EQ')
+    select = commands.add_parser('slot', allow_abbrev=False, help='Load a profile, dropping changes that were not saved, or bypass EQ')
     select.add_argument('value', choices=(*SLOTS, 'OFF', *GENRES))
     select.add_argument('--expect', type=int,
                         help='Expected target revision, or USER1 revision for OFF or temporary genres')
@@ -189,6 +193,14 @@ def main(argv=None):
             data = native.setting(args)
         elif args.command == 'factory-reset':
             data = native.defaults(args)
+        elif args.command == 'store':
+            if not args.yes:
+                raise ValueError('Replacing a profile requires --yes')
+            with device.session(write=True) as c:
+                data = c.keep(SLOTS.index(args.value)+1)
+                if data is None:
+                    raise ValueError('This needs newer DAC firmware')
+                data['selected'] = SLOTS[data['selected']-1]
         elif args.command == 'match':
             data = native.matched(args)
         elif args.command == 'buttons':

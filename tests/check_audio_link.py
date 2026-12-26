@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Encoder in JavaScript, simulated phone path, decoder in C. Synthetic
 music only: pink noise and bursts of white noise standing in for cymbals."""
-import json, subprocess, sys, warnings
+import json, subprocess, sys, tempfile, warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 warnings.filterwarnings('ignore')
 root = Path(__file__).resolve().parents[1]
-out = root/'build'/'audio-link'
-out.mkdir(parents=True, exist_ok=True)
+(root/'build').mkdir(exist_ok=True)
+scratch = tempfile.TemporaryDirectory(dir=root/'build')
+out = Path(scratch.name)
 subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-fsanitize=undefined,address',
                 '-I',root/'firmware/include',root/'firmware/src/audio_link.c',root/'tests/audio_link_decode.c','-o',out/'decode'], check=True)
 

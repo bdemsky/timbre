@@ -27,7 +27,7 @@ OBJECTS = $(addprefix $(B)/, \
 # startup. Everything else runs from flash.
 HOT_UNITS = platform mmio interrupt ring pair timer clock usb_bus usb_irq application adaptive controls usb
 HOT_FUNCTIONS = ear tone render render.part.0 space_span space_frame space_clear stereo_scene \
-  power10 unpack cascade process quantize clear_state stereo_band stereo_pair timbre_volume \
+  power10 unpack cascade process quantize clear_state stereo_band stereo_pair cascade_span fade_span timbre_volume \
   timbre_enqueue timbre_flush timbre_gain_step timbre_render timbre_eq_span current dop_inhibit \
   dop_prefix timbre_receive timbre_fill timbre_interval timbre_play timbre_next timbre_feedback \
   timbre_tick_frames measured_clear timbre_post measured_frame tap measured_span base_span dynamics room fir_pair \

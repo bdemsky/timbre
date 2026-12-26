@@ -29,13 +29,11 @@ subprocess.run([compiler,'-target','wasm32','-Oz','-ffreestanding','-Werror','-W
 subprocess.run([sys.executable,ui/'build_energy.py',compiler,build/'energy.wasm'],check=True)
 energy=b64encode((build/'energy.wasm').read_bytes()).decode()
 module=b64encode((build/'wire.wasm').read_bytes()).decode()
-scenes=json.loads((root/'host/scene_presets.json').read_text())
 recipe=json.loads((root/'host/listening_set.json').read_text())
 image=(root/'release/Timbre.bin').read_bytes()
 pin=hashlib.sha256(image).hexdigest()
 validate(image,'open',pin)
 marks={'__LISTENING_SET__':json.dumps(recipe,separators=(',',':')),
-       '__SCENE_TABLE__':json.dumps(scenes,separators=(',',':')),
        '__ENERGY_WASM__':energy,'__WASM__':module,'__RECOVERY_SHA256__':RECOVERY_SHA256,
        '__TIMBRE_PIN__':pin,'__TIMBRE_PROGRAM__':b64encode(image).decode('ascii')}
 notices=html.escape((root/'LICENSES/Apache-2.0.txt').read_text())
@@ -64,8 +62,8 @@ def package(name,sources,needs,included):
     print(dest, dest.stat().st_size, 'bytes')
 
 common={'__LISTENING_SET__','__WASM__','__ENERGY_WASM__'}
-package('index.html',('device.js','eq.js','scene.js','link.js','phone.js','help.js','app.js','sound.js','read.js'),
-        common|{'__SCENE_TABLE__'},'Included level analyzer')
+package('index.html',('device.js','eq.js','link.js','phone.js','help.js','app.js','sound.js','read.js'),
+        common,'Included level analyzer')
 # Only this page carries the firmware and the code that writes it.
 package('flash.html',('device.js','eq.js','rom.js','flash-ui.js','install-ui.js'),
         common|{'__RECOVERY_SHA256__','__TIMBRE_PIN__','__TIMBRE_PROGRAM__'},'Included Timbre firmware and level analyzer')

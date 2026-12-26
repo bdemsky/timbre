@@ -9,8 +9,10 @@ const html=fs.readFileSync('docs/index.html','utf8');
 const from=html.lastIndexOf('<script>')+8, to=html.lastIndexOf('</script>'), script=html.slice(from,to);
 const app=script.indexOf('const el = id =>'), sound=script.indexOf('// Sound transport for browsers');
 assert(app>0 && sound>app);
+const presets=fs.readFileSync('host/scene_presets.json','utf8');
 const page=Function('el','navigator','busy',script.slice(0,app)+script.slice(sound)+
-  '\nreturn {SoundLink,phoneSound,phoneSeconds,replyState,soundRestore,soundTrims,withMatchedTrims,profileBackup,rendererNames,listeningFields,scenePreset};')(
+  '\nfunction scenePreset(name,matched) {const raw=new Uint8Array(102);raw[6]=1;raw.set(('+presets+')[name][matched],68);return decodeEQ(raw).scene;}'+
+  '\nreturn {SoundLink,phoneSound,phoneSeconds,replyState,soundRestore,soundTrims,withMatchedTrims,profileBackup,rendererNames,listeningFields,playingSlot,scenePreset};')(
   ()=>({}),{hid:{}},false);
 const {SoundLink,phoneSound,phoneSeconds,replyState,rendererNames}=page;
 let seed=11;
@@ -43,7 +45,7 @@ function view(s) {
       renderer:off?selected:{bank,selected,strength,trim_tenths,direct,early,late}};
   }
   const {genre,filter,gain,microphone:m}=s.health;
-  return {settings:s.settings,profiles,health:{genre,filter,gain,mic:[m.requested,Math.abs(m.requested_gain_db)]}};
+  return {settings:s.settings,profiles,health:{genre,filter,gain,mic:[m.requested,Math.abs(m.requested_gain_db)],changed:s.health.changed}};
 }
 const fresh=()=>new SoundLink(); // the test program starts from the same defaults
 const bands=[['LSC',105,.7,5.5],['PK',61,1.41,-2.1],['PK',200,.5,-3.2],['PK',850,2,1.3],['PK',1900,1.7,-1.4],
@@ -71,7 +73,7 @@ function check(name,ops,setup=[]) {
 const flat={direct:100,early:100,late:100};
 for(let id=0;id<rendererNames.length;id++) {
   const scaled=id>=5 && id<=14;
-  check('Soundstage '+rendererNames[id],[['renderer',id===14?'USER3':'USER'+(1+id%3),[1,id,id<2?0:scaled?20*(1+id%5):100,id,100-id,90,80]]]);
+  check('Soundstage '+rendererNames[id],[['renderer','USER'+(1+id%3),[1,id,id<2?0:scaled?20*(1+id%5):100,id,100-id,90,80]]]);
 }
 for(const [key,values] of Object.entries({steps:[60,120],balance:[-12,-1,12],local_keys:[1],speakers:[0],width:[0,137,200],
   crossfeed:[1,2,3],spatial:[1,2,3],bypass:[true],reference:[1,2],brightness:[0,100],class_ab:[1],dre:[0],filter:[1,2,3,4],
@@ -81,14 +83,17 @@ check('EQ preset ends bypass',[['genre','USER1',3]],[['bypass','USER1',true]]);
 check('back to low range',[['gain','USER1',0]],[['gain','USER1',1]]);
 check('microphone on again',[['mic','USER1',true]],[['mic','USER1',false]]);
 for(const k of ['USER1','USER2','USER3']) {
-  check('Activate '+k,[['select',k,null]],[['genre','USER1',3]]);
+  check('Load '+k,[['select',k,null]],[['genre','USER1',3]]);
+  check('Load drops changes '+k,[['select',k,null]],[['eq','USER1',eq],['listen','USER1',{mode:5,strength:60,trim_tenths:0,eq:80,depth:0,room:0}]]);
+  check('Save as '+k,[['save',k,null]],[['name',k,'KEEP'],['select','USER2',null],['renderer','USER2',[1,9,60,5,100,90,80]],['eq','USER2',eq]]);
+  check('Save as '+k+' and load',[['save',k,null],['eq',k,{...eq,eq:false}],['select','USER1',null],['select','USER3',null]],[['personal','USER1',[[80,7,60],[0,0,0],[0,0,0],[1000,10,-5],[0,0,0],[0,0,0]]]]);
   check('EQ, 10 bands, '+k,[['eq',k,eq]]);
   check('EQ off '+k,[['eq',k,{...eq,eq:false}]],[['eq',k,eq]]);
   check('Reset EQ '+k,[['eq',k,{eq:false,preamp_db:0,bands:[]}]],[['eq',k,eq]]);
   check('Name '+k,[['name',k,'LATE 9']]);
   check('Personal EQ '+k,[['personal',k,[[80,7,60],[0,0,0],[20000,200,-120],[1000,10,-5],[0,0,0],[0,0,0]]]]);
 }
-for(let mode=0;mode<=14;mode++) check('Listening mode '+mode,[['listen',mode===4?'USER3':'USER2',
+for(let mode=0;mode<=14;mode++) check('Listening mode '+mode,[['listen','USER2',
   {mode,strength:mode<2?0:mode>=12?100:60,trim_tenths:mode,eq:80,depth:20,room:40}]]);
 const scenes=JSON.parse(fs.readFileSync('host/scene_presets.json'));
 for(const name of Object.keys(scenes)) for(const matched of [0,1]) {
@@ -103,8 +108,8 @@ check('Reset',[['reset','USER1',null]],[['eq','USER2',eq],['name','USER1','X'],[
 
 // Values that the DAC would refuse never leave the page.
 for(const [cmd,value] of [['width',201],['balance',13],['steps',61],['filter',5],['gain',2],['genre',8],['brightness',101],['dre',2],
-  ['renderer',[1,11,50,0,100,100,100]],['renderer',[1,14,100,0,100,100,100]],['renderer',[1,3,100,121,100,100,100]],['renderer',[1,42,100,0,100,100,100]],
-  ['listen',{mode:4,strength:60,trim_tenths:0,eq:100,depth:0,room:0}],['name','low'],['name',''],['name','NINELONGX'],['personal',[[10,10,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]],
+  ['renderer',[1,11,50,0,100,100,100]],['renderer',[1,3,100,121,100,100,100]],['renderer',[1,42,100,0,100,100,100]],
+  ['name','low'],['name',''],['name','NINELONGX'],['personal',[[10,10,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]],
   ['eq',{...eq,preamp_db:-1}],['mic-gain',-1],['loss',10],['mute',1],['journal',0]])
   assert.throws(()=>fresh().plan([[cmd,'USER1',value]]),undefined,cmd+' '+JSON.stringify(value));
 
@@ -175,8 +180,10 @@ function browser() {
     const steps=JSON.parse(text.slice(at+17,text.indexOf('</pre>',at)).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&'));
     if(steps.error) throw Error('In the page: '+steps.error);
     for(const s of steps.sent) {
-      same(view(dac(s.frames)),view(s.state),s.name);
-      assert(s.time && s.contexts===1,s.name+' without a time or with several audio contexts');
+      const got=view(dac(s.frames)), want=view(s.state);
+      if(!s.plain) got.health.changed=want.health.changed;
+      same(got,want,s.name);
+      assert(s.contexts===1 && s.asked===(/^(Reset|Restore)/.test(s.name)?1:0),s.name+' with several audio contexts or a question');
     }
     console.log('PASS: '+steps.sent.length+' buttons of the page in Chrome, each confirmed by the DAC code, '+steps.checked+' other page checks');
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }

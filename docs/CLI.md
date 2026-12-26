@@ -44,6 +44,8 @@ Most commands that change a setting need `--yes`, and `--expect` with the revisi
 ./timbre eq-load headphones.txt --slot USER2 --expect 4 --yes
 ```
 
+A command that changes a profile also saves it in that profile. `./timbre store USER3 --yes` saves what is playing as USER3, like **Save** on the page. Selecting a profile loads it as last saved.
+
 The DAC [saves changes by itself](USAGE.md#keep-your-settings) about ten seconds after audio stops. `./timbre save --yes` saves them at once, and `./timbre journal` shows whether anything is waiting. Settings that you build into a firmware file with `prepare-settings` apply only to a DAC that has not saved any of its own.
 
 The help text calls the USB control protocol between the DAC and these tools **OMEL**.

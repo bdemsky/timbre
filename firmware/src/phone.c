@@ -116,13 +116,20 @@ bool phone_command(struct phone *p, struct timbre_service *s, struct timbre_runt
 {
     struct timbre_editor *e=s->editor;
     bool ok=false;
-    if (!e || n<3 || q[0]!=PHONE_MAGIC) goto done;
-    unsigned op=q[1], slot=q[2];
+    uint8_t own[LINK_MAX];
+    if (!e || n<3 || n>sizeof own || q[0]!=PHONE_MAGIC) goto done;
+    /* Slot 0 is the profile that plays. The page cannot know which that is
+     * when the buttons on the DAC changed it. */
+    unsigned op=q[1], at=op==PHONE_EDIT ? 3 : 2;
+    memcpy(own,q,n);
+    q=own;
+    if ((op==PHONE_LISTEN || op==PHONE_EQ || op==PHONE_EQ_SLOT || op==PHONE_EDIT) && n>at && !(own[at]&15))
+        own[at]|=e->selected;
+    unsigned slot=q[2];
     if (op==PHONE_SELECT && n==3 && slot && slot<=TIMBRE_SLOTS) {
-        if (e->selected!=slot || e->bypass || e->genre || !timbre_slot_current(r,slot)) e->refresh=true;
-        e->selected=(uint8_t)slot;
-        e->bypass=e->genre=0;
-        ok=true;
+        ok=timbre_load(e,r,slot);
+    } else if (op==PHONE_KEEP && n==3 && slot && slot<=TIMBRE_SLOTS) {
+        ok=timbre_store(e,r,slot);
     } else if (op==PHONE_EQ_ENABLE && n==3 && q[2]<=1) {
         if (e->bypass==q[2]) e->refresh=true;
         e->bypass=!q[2];
@@ -163,7 +170,8 @@ void phone_answer(struct usb_device *u, const struct timbre_runtime *r)
     if (!usb_active(u,MIC_IN) || (a->active && a->nonce==a->request && a->epoch==u->mic.epoch)) return;
     const struct timbre_editor *e=u->service.editor;
     uint8_t *q=a->record+REPLY_LIVE;
-    settings_snapshot(a->record,&u->service.session,e,r);
+    (void)timbre_encode_banks(&u->service.session,r);
+    settings_snapshot(a->record,&u->service.session,e,r,SETTINGS_LIVE);
     memset(q,0,REPLY_BYTES-REPLY_LIVE);
     q[0]=1;
     q[1]=e->loss ? *e->loss : 255;
@@ -183,6 +191,10 @@ void phone_answer(struct usb_device *u, const struct timbre_runtime *r)
     q[17]=(uint8_t)(m->requested | m->sense.valid<<1 | m->sense.detected<<2 | m->sense.checking<<3 |
                     m->available<<4 | (m->declined==MIC_OFF_USB)<<5);
     q[18]=(uint8_t)(e->converter_running && (e->converter_options&16) ? 1+e->commanded_dre : 0);
+    q[19]=timbre_changed(e,r);
+    q[20]=VERSION_MAJOR;
+    q[21]=VERSION_MINOR;
+    q[22]=VERSION_PATCH;
     reply_start(a,a->request,u->mic.epoch);
 }
 void phone_listen(struct phone *p, struct usb_device *u, struct timbre_runtime *r, unsigned frames)

@@ -43,9 +43,6 @@ def arrange(args):
         if path not in originals:
             originals[path] = files.load(path)
         bank = originals[path]['user_slots'][src]
-        if dest != 'USER3' and (bank['listening']['mode'] == 4 or
-                                bank.get('renderer', [0, 0])[1] == 14):
-            raise ValueError('Expansive requires USER3')
         banks[dest] = deepcopy(bank)
     for dest, label in targets(args.name):
         if len(label) > 8:

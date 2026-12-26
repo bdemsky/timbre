@@ -126,5 +126,6 @@ enum profile_status {
     PROFILE_STORAGE
 };
 /* Refresh the 102-byte form of all three EQ slots. False if one is invalid. */
+bool timbre_encode(const struct timbre_profile *, uint8_t out[PROFILE_BYTES]);
 bool timbre_encode_banks(struct timbre_profiles *, const struct timbre_runtime *);
 #endif

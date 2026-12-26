@@ -23,6 +23,9 @@ static void got(void *ctx, IOReturn rc, void *s, IOHIDReportType type, uint32_t 
 }
 static bool readable(void)
 {
+    /* What plays, and whether it was saved. */
+    if (q[8] == 15 && !memcmp(q + 26, (uint8_t[34]){2,'K','E','E','P'}, 34))
+        return true;
     if (memcmp(q + 26, (uint8_t[34]){0}, 34))
         return false;
     switch (q[8]) {
@@ -73,7 +76,11 @@ static bool writable(void)
                    && !memcmp(q+38, (uint8_t[22]){0}, 22);
         return q[18] == 1 && mask && mask <= 256 && !(mask & (mask - 1));
     }
-    case 15: case 19: case 21: case 23: return q[26] == 1;
+    case 15:
+        if (!memcmp(q+26, (uint8_t[34]){2,'K','E','E','P',1}, 34))
+            return true;
+        /* fall through */
+    case 19: case 21: case 23: return q[26] == 1;
     default: return false;
     }
 }

@@ -6,12 +6,12 @@
 const soundWait=ms=>new Promise(done=>setTimeout(done,ms));
 const soundModes={0:0,1:0,3:1,11:2}; // soundstage -> PHONE_MODES, for older firmware
 const soundDefaults=()=>({
-  discovery:{version:'0.1.0',capabilities:24,simulated:false,uac:2,sound:true},
+  discovery:{version:'0.1.0',timbre:null,capabilities:24,simulated:false,uac:2,sound:true},
   settings:{selected:1,brightness:25,class_ab:0,dre:1,steps:120,balance:12,local_keys:0,speakers:1,
     width:100,crossfeed:0,spatial:0,bypass:0,reference:0},
   health:{live_dsp:null,active_slot:0,active_revision:0,rate:0,mute:false,loss_db:0,clipped:null,underruns:0,
     overruns:0,genre:0,filter:0,range_mask:3,gain:0,active_range:0,host_loss:null,host_muted:false,
-    preference_available:0,preference_verified:0,running:false,failure:'none',
+    preference_available:0,preference_verified:0,running:false,failure:'none',changed:false,
     microphone:{requested:true,valid:true,detected:true,checking:false,available:true,exhausted:false,
       alternate:0,armed:false,packet_pending:false,key_band:0,overruns:0,raw:null,requested_gain_db:0}},
   profiles:Object.fromEntries([1,2,3].map(i=>['USER'+i,{name:'USER'+i,revision:0,
@@ -21,10 +21,21 @@ const soundDefaults=()=>({
     renderer:{bank:1,selected:'off',rendering:'off',status:'ready',strength:0,trim_tenths:0,direct:0,early:0,late:0}}])),
   diagnostics:{},
 });
+// What Load and Save move: everything in the profile that plays.
+const playingSlot=state=>'USER'+state.settings.selected;
+function profileCopy(state,slot=playingSlot(state)) {
+  const {name,profile,listening,personal,renderer}=state.profiles[slot];
+  return structuredClone({name,profile,listening,personal,renderer});
+}
+function sameProfile(a,b) {
+  const plain=p=>{const {bank,rendering,status,...r}=p.renderer;return backupJSON({...p,renderer:r.selected==='off'?null:{...r}});};
+  return plain(a)===plain(b);
+}
 class SoundLink {
   constructor() {
     this.sound=true;
     this.state=soundDefaults();
+    this.state.saved=profileCopy(this.state);
     this.transfer=Math.floor(Math.random()*256);
   }
   async close() {}
@@ -32,11 +43,11 @@ class SoundLink {
   // Firmware from before PHONE_FEATURES knows only the first commands. Until
   // read.js asks, features is undefined and the page assumes a current DAC.
   get old() { return this.state.discovery.features===0; }
+  get keeps() { return !(this.state.discovery.features<2); }
   // Send every change as one sound. A second audio context would need a
   // second tap on iOS.
-  async editAll(slotName,changes) { return this.sendAll(changes.map(([command,value])=>[command,slotName,value])); }
-  async sendAll(ops) {
-    const {next,frames}=this.plan(ops);
+  async sendAll(ops,live=false) {
+    const {next,frames}=this.plan(ops,live);
     await this.play(frames);
     this.state=next;
     return this.snapshot();
@@ -44,7 +55,7 @@ class SoundLink {
   seconds(ops) { return Math.ceil(phoneSeconds(this.plan(ops).frames)); }
   // The messages for a list of changes and the state they lead to. Settings
   // shared by all profiles travel together.
-  plan(ops) {
+  plan(ops,live=false) {
     const next=structuredClone(this.state), frames=[], shared=new Map(), device=new Map();
     next.discovery.read=false;
     for(const [command,slot,value,whole] of ops) {
@@ -56,29 +67,49 @@ class SoundLink {
       } else if(['brightness','class_ab','dre'].includes(command)) {
         next.settings[command]=value;
         device.set(preferenceBits[command],value);
-      } else frames.push(...this.stage(next,command,slot,value,whole));
+      } else frames.push(...this.stage(next,command,slot,value,whole,live));
     }
     const fields=m=>[...m].sort((a,b)=>a[0]-b[0]);
     if(shared.size===1 && shared.has(7)) frames.push(...phoneCommands.eqEnable(!next.settings.bypass));
     else if(shared.size) frames.push(...phoneCommands.globals(fields(shared)));
     if(device.size) frames.push(...phoneCommands.preferences(fields(device)));
+    if(this.keeps) next.health.changed=!next.saved || !sameProfile(profileCopy(next),next.saved);
     // The same limits as a startup record. The DAC cannot tell us it refused.
     startupRecord({...next,profiles:Object.fromEntries(Object.entries(next.profiles).map(([k,p])=>
       [k,{...p,wire:encodeProfile(p.profile)}]))});
     return {next,frames};
   }
-  stage(next,command,slotName,value,whole=false) {
+  stage(next,command,slotName,value,whole=false,live=false) {
     const slot=Number(slotName.slice(-1)), record=next.profiles[slotName];
+    // Edits that name no profile reach the one that plays.
+    const to=this.keeps && live?0:slot;
     if(command==='select') {
+      if(this.keeps) {
+        // Changes that were not saved are gone.
+        if(next.saved) Object.assign(next.profiles[playingSlot(next)],next.saved);
+        next.saved=!next.saved && next.settings.selected===slot?null:profileCopy(next,slotName);
+      }
       Object.assign(next.settings,{selected:slot,bypass:0});
       next.health.genre=0;
       return phoneCommands.select(slot);
+    }
+    if(command==='save') {
+      requireOK(this.keeps,'This needs newer DAC firmware.');
+      const playing=playingSlot(next);
+      if(playing!==slotName) {
+        const {name}=record;
+        Object.assign(record,profileCopy(next),{name});
+        if(next.saved) Object.assign(next.profiles[playing],next.saved);
+        next.settings.selected=slot;
+      }
+      next.saved=profileCopy(next);
+      return phoneCommands.save(slot);
     }
     if(command==='renderer') {
       const r=record.renderer, [,id,strength,trim_tenths,direct,early,late]=value;
       if(!this.old) {
         Object.assign(r,{bank:1,selected:rendererNames[id],strength,trim_tenths,direct,early,late});
-        return phoneCommands.renderer(slot,value);
+        return phoneCommands.renderer(to,value);
       }
       requireOK(id in soundModes,'This needs newer DAC firmware.');
       // The DAC brings Panorama 3D back at the last strength used.
@@ -96,10 +127,10 @@ class SoundLink {
       Object.assign(old,{eq:on,preamp_db:profile.preamp_db,bands:structuredClone(profile.bands)});
       if(keep && !this.old) {
         requireOK(!on || profile.bands.every(b=>b.db+profile.preamp_db<=0),'Lower the preamp to cover the largest boost.');
-        return phoneCommands.eqSlot(slot,on);
+        return phoneCommands.eqSlot(to,on);
       }
       this.transfer=this.transfer+1&255;
-      return phoneCommands.eq(slot,{...profile,eq:on},this.transfer);
+      return phoneCommands.eq(to,{...profile,eq:on},this.transfer);
     }
     if(command==='profile') {
       const old=record.profile, frames=[], same=(...keys)=>keys.every(k=>backupJSON(old[k])===backupJSON(value[k]));
@@ -113,7 +144,7 @@ class SoundLink {
     }
     if(command==='listen') {
       record.listening={...value};
-      return phoneCommands.listening(slot,listeningFields.map(k=>value[k]));
+      return phoneCommands.listening(to,listeningFields.map(k=>value[k]));
     }
     if(command==='personal') {
       record.personal=structuredClone(value);
@@ -121,7 +152,7 @@ class SoundLink {
     }
     if(command==='name') {
       record.name=value;
-      return phoneCommands.name(slot,value);
+      return phoneCommands.name(to,value);
     }
     if(command==='genre') {
       requireOK(Number.isInteger(value) && value>=0 && value<genreNames.length,'Unknown EQ preset.');
@@ -147,16 +178,27 @@ class SoundLink {
       const clean=soundDefaults();
       Object.assign(next,{settings:clean.settings,profiles:clean.profiles});
       Object.assign(next.health,{genre:0,filter:0,gain:0});
+      next.saved=profileCopy(next);
       return phoneCommands.reset();
     }
     throw Error('This change needs USB.');
+  }
+  // Safari starts audio only inside a tap, so open it there. The change
+  // itself can follow a moment later.
+  prepare() {
+    if(this.ready) return;
+    if(navigator.audioSession) navigator.audioSession.type='ambient';
+    const context=this.ready=new AudioContext();
+    context.resume().catch(()=>{});
+    setTimeout(()=>{if(this.ready===context) {this.ready=null;context.close().catch(()=>{});}},8000);
   }
   async play(frames) {
     let context=null, clock=null, awake=null, stopped=false;
     try {
       // Mix with a music app. Ordinary playback would pause it on iOS.
-      if(navigator.audioSession) navigator.audioSession.type='ambient';
-      context=new AudioContext();
+      this.prepare();
+      context=this.ready;
+      this.ready=null;
       await Promise.race([context.resume(),soundWait(2000)]);
       requireOK(context.state==='running','The browser did not start audio. Try again.');
       const samples=phoneSound(frames,context.sampleRate,Number(el('soundLevel').value));
@@ -197,31 +239,19 @@ class SoundLink {
 // Keep every control in place and disable the ones sound cannot carry. A
 // data-usb attribute gives the reason. Older firmware knows only the choices
 // marked data-sound and data-mode.
-const soundUnavailable=['watch','stack'], soundNewer=['eqRename','flatMatch','applyMatch','matchFile','firmwareMatch','compareFile','resetAll'];
-function soundLimits(on=true) {
-  if(!on) {
-    document.body.classList.remove('bySound');
-    for(const id of [...soundUnavailable,...soundNewer]) if(el(id).title) {el(id).disabled=false;el(id).title='';}
-    return;
+function soundLimits() {
+  const on=!!connection?.sound;
+  document.body.classList.toggle('bySound',on);
+  for(const n of document.querySelectorAll('[data-off]')) {n.disabled=false;n.title='';delete n.dataset.off;}
+  if(!on) return;
+  const off=(n,why)=>{if(n.matches('.help-button')) return;n.disabled=true;n.title=why;n.dataset.off='';};
+  for(const area of document.querySelectorAll('#live [data-usb]')) {
+    for(const n of area.querySelectorAll('input,select,button')) off(n,area.dataset.usb);
+    if(!area.querySelector('.soundReason')) area.append(node('small',area.dataset.usb,'soundReason'));
   }
-  if(!connection?.sound) return;
-  document.body.classList.add('bySound');
-  const off=(n,why)=>{n.disabled=true;n.title=why;};
-  for(const area of el('editor').querySelectorAll('[data-usb]')) {
-    const why=area.dataset.usb;
-    if(area.matches('button')) off(area,why);
-    for(const n of area.querySelectorAll('input,select,button:not(.help-button)')) off(n,why);
-    if(!area.querySelector('.soundReason') && !area.matches('button')) area.append(node('small',why,'soundReason'));
-  }
-  const old=connection.old, update='Needs newer DAC firmware.';
-  el('soundOld').hidden=!old;
-  if(old) {
-    for(const n of el('editor').querySelectorAll('input,select,button'))
-      if(!n.closest('[data-sound]') && !n.matches('.help-button,[role=tab]')) off(n,update);
-    for(const n of el('editor').querySelectorAll('#soundstage [data-mode]')) if(!(n.dataset.mode in soundModes)) off(n,update);
-  }
-  for(const id of soundNewer) if(old) off(el(id),update); else if(el(id).title===update) {el(id).disabled=false;el(id).title='';}
-  for(const id of soundUnavailable) off(el(id),'Needs USB. Use Chrome or Edge on a computer.');
+  el('soundOld').hidden=!connection.old && connection.keeps;
+  if(connection.old) for(const n of document.querySelectorAll('#live :is(input,select,button)'))
+    if(!(n.dataset.mode in soundModes) && !n.closest('[data-sound]')) off(n,'Needs newer DAC firmware.');
   el('refresh').hidden=true;
   el('connect').disabled=!navigator.hid;
   el('connect').textContent=navigator.hid?'Use USB instead':'Using sound';
@@ -234,11 +264,14 @@ const readFirst='Tap Read from DAC first.';
 async function soundRestore(text,before) {
   if(before.discovery.read) return planRestore(text,{...before,health:{...before.health,host_loss:0}});
   const {profiles,settings,health}=await backupSnapshot(text), ops=[];
+  // Start from a known profile, whatever plays now.
+  if(!(before.discovery.features<2)) ops.push(['select','USER1',null]);
   for(const [k,b] of Object.entries(profiles)) {
     const r=b.renderer;
     ops.push(['profile',k,b.profile,true],['name',k,b.name],['listen',k,b.listening],['personal',k,b.personal],
       ['renderer',k,[r.bank,rendererNames.indexOf(r.selected),r.strength,r.trim_tenths,r.direct,r.early,r.late]]);
   }
+  if(!(before.discovery.features<2)) ops.push(['save','USER1',null]);
   ops.push(['select','USER'+settings.selected,null]);
   for(const key of globals) ops.push([key,'USER1',settings[key]-(key==='balance'?12:0)]);
   for(const key of ['brightness','class_ab','dre']) ops.push([key,'USER1',settings[key]]);
@@ -254,17 +287,18 @@ function soundTrims(before,target) {
   });
 }
 async function soundBulk(action,ops) {
+  await settled();
   const link=connection;
-  if(busy || !link?.sound || !allowDraftReset(action)) return;
+  if(!link?.sound) return;
   try {
-    if(!window.confirm(action+'? This may increase playback level. Lower the volume first.'+soundCost(ops)+' Keep this page open.')) return;
+    if(!window.confirm(action+'? This may play louder. Lower the volume first.'+soundCost(ops)+' Keep this page open.')) return;
   } catch(e) { return issue(e.message); }
   lock(true);issue('');
   try {
     const next=await link.sendAll(ops);
     if(link!==connection) return;
     show(next);
-    el('result').textContent='Sent by sound. Read from DAC to check. '+changesLast(current);
+    say('Sent by sound. Tap Read from DAC to check.');
   } catch(e) {
     if(link===connection) {el('state').textContent='Not sent';issue(e.message);}
   } finally {lock(false);}
@@ -274,7 +308,6 @@ async function useSound() {
   connection=new SoundLink();
   el('soundNote').hidden=false;
   show(await connection.snapshot());
-  soundLimits();
 }
 el('soundUse').onclick=useSound;
 if(!navigator.hid) {

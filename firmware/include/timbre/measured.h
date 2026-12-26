@@ -77,6 +77,7 @@ bool measured_valid(struct measured_choice);
 void measured_open(struct measured *, unsigned rate, struct measured_choice, bool speakers,
                    unsigned balance);
 void measured_clear(struct measured *);
+bool measured_changeable(const struct measured *, struct measured_choice);
 bool measured_change(struct measured *, struct measured_choice, bool speakers);
 void measured_frame(struct measured *, float *, float *);
 /* The same output as one measured_frame per stereo frame. */

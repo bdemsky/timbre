@@ -8,6 +8,8 @@
 
 enum { TIMBRE_START_LOSS = 80 }; /* -40 dB digital, independent of analog gain */
 enum { TIMBRE_BANDS = 10, TIMBRE_SLOTS = 3 };
+/* An EQ preset adds its own filters after the user's bands. */
+enum { TIMBRE_GENRES = 7, TIMBRE_GENRE_BANDS = 3, TIMBRE_FILTERS = TIMBRE_BANDS + TIMBRE_GENRE_BANDS };
 enum { TIMBRE_QUEUE = 1024 };
 enum timbre_shape { TIMBRE_PEAK, TIMBRE_LOW_SHELF, TIMBRE_HIGH_SHELF };
 struct timbre_band { float hz, q, db; enum timbre_shape shape; };
@@ -16,6 +18,7 @@ struct timbre_profile {
     struct timbre_band bands[TIMBRE_BANDS];
     float preamp_db, crossfeed;
     bool eq, spatial;
+    uint8_t genre; /* Preset on top of the bands, 0 for none. Never stored in a bank. */
     struct timbre_scene scene;
 };
 struct timbre_slot { struct timbre_profile profile; uint32_t revision; };
@@ -35,20 +38,7 @@ struct timbre_peaks {
 struct timbre_frame { int32_t left, right; };
 struct timbre_filter { float a, b, c, mix, dry, low_mix, s1[2], s2[2], twice_g; };
 struct timbre_audio {
-    struct timbre_space space;
-    struct timbre_frame queue[TIMBRE_QUEUE];
-    struct timbre_filter filters[TIMBRE_BANDS];
-    /* While a crossfade is active its outgoing filters own this space.
-     * Otherwise it can hold the effective EQ used to design the bank. */
-    union {
-        struct timbre_filter outgoing[TIMBRE_BANDS];
-        struct {
-            struct timbre_band bands[TIMBRE_BANDS];
-            unsigned count;
-            float preamp_db;
-            bool enabled;
-        } correction;
-    };
+    /* Small fields first, within reach of short instructions. */
     uint16_t previous_count;
     bool correction_valid;
     unsigned fade_left;
@@ -60,9 +50,31 @@ struct timbre_audio {
     struct { float base, linear, quadratic, cubic, reverse; unsigned length; } envelope;
     bool muted, eq_bypassed, fault;
     uint8_t leading_peaks; /* Active prefix, after zero-gain removal. */
+    /* The next equalizer, designed one filter at a time into outgoing. */
+    struct { uint8_t step, count, leading_peaks; bool ready, bypassed; float preamp; } plan;
+    struct timbre_space space;
+    struct timbre_frame queue[TIMBRE_QUEUE];
+    struct timbre_filter filters[TIMBRE_FILTERS];
+    struct timbre_filter outgoing[TIMBRE_FILTERS]; /* Fading out, or the plan. */
+    /* The effective EQ behind the plan, and behind the filters once valid. */
+    struct {
+        struct timbre_band bands[TIMBRE_BANDS];
+        unsigned count;
+        float preamp_db;
+        bool enabled;
+        uint8_t genre;
+    } correction;
 };
 bool timbre_audio_open(struct timbre_audio *a, uint32_t rate, unsigned bits,
                        const struct timbre_profile *profile);
+/* Design one more filter of the next EQ while the current one plays.
+ * True once timbre_eq_fade has nothing left to compute. Designing all of
+ * them at once would take longer than a USB packet can wait. */
+bool timbre_eq_prepare(struct timbre_audio *,const struct timbre_profile *);
+static inline bool timbre_eq_preparing(const struct timbre_audio *a)
+{
+    return a->plan.step && !a->plan.ready;
+}
 /* Replace common EQ ahead of a latency-compatible renderer. */
 bool timbre_eq_fade(struct timbre_audio *,const struct timbre_profile *);
 bool timbre_volume(struct timbre_audio *a, unsigned attenuation_half_db, bool mute);

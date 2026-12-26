@@ -162,3 +162,15 @@ def test_files_belong_to_the_callers_folder(monkeypatch, tmp_path):
     assert files.local('a.json') == (tmp_path/'a.json').resolve()
     with pytest.raises(ValueError, match='Move the file'):
         files.local('a.bin', inside=True)
+
+
+def test_live_filter_count():
+    """Ten bands of a profile and three of a preset."""
+    from host.omel import live_dsp
+    report = bytearray(64)
+    report[27] = 1
+    report[56:58] = bytes([1, 13])
+    assert live_dsp(report)['bands'] == 13
+    report[57] = 14
+    with pytest.raises(ValueError, match='Invalid live DSP'):
+        live_dsp(report)

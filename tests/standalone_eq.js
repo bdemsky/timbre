@@ -5,8 +5,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
-const {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,profileDifferences,eqCurves,dryLevelPlan} = Function(fs.readFileSync('web/eq.js','utf8')+
-  '\nreturn {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,profileDifferences,eqCurves,dryLevelPlan};')();
+const {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves,dryLevelPlan} = Function(fs.readFileSync('web/eq.js','utf8')+
+  '\nreturn {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves,dryLevelPlan};')();
+{ // Ten bands of a profile and three of a preset
+  const code=fs.readFileSync('docs/index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1].split('const el = id')[0];
+  const live=Function(code+'\nreturn liveDSP;')(), report=new Uint8Array(64);
+  report[27]=1;
+  report.set([1,13],56);
+  assert.equal(live(report).bands,13);
+  report[57]=14;
+  assert.throws(()=>live(report),/Invalid live DSP/);
+}
 const base = new Uint8Array(102);
 base.set([0,2,0,0,210,4,1,0]);
 base.set([1,100,130,20,10,0,15,12,30,60,95,50,25,50,10,3,3,2,1,245,2,0,15,24,232],68);
@@ -63,19 +72,11 @@ const banks=Object.fromEntries(['USER1','USER2','USER3'].map((name,i)=>[name,{
   name,revision:i,profile:decodeEQ(base),listening:{mode:0},personal:Array(6).fill([0,0,0]),
   renderer:{selected:'off',status:i?'inactive':'ready',clips:i}
 }]));
-assert.deepEqual(profileDifferences(banks),[]);
 banks.USER2.profile.bands.push({kind:'PK',hz:2000,q:1,db:-4});
 banks.USER3.listening.mode=11;
 banks.USER3.personal[3]=[900,12,-37];
 banks.USER2.renderer.selected='studio';
 banks.USER2.profile.scene.angle=75;
-const diff=Object.fromEntries(profileDifferences(banks).map(([label,...values])=>[label,values]));
-assert.deepEqual(diff['Band 1'],['—','PK · 2000 Hz · Q 1 · -4 dB','—']);
-assert.equal(diff['Listening mode'][2],'Panorama 3D');
-assert.equal(diff.Renderer[1],'studio');
-assert.equal(diff['Personal · R1'][2],'900 Hz · Q 1.2 · -3.7 dB');
-assert.deepEqual(diff['Scene · angle'],['30','75','30']);
-assert.equal(Object.keys(diff).length,5);
 console.log('PASS: direct three-slot comparison ignores live counters');
 
 // The plotted model includes preamp and every imported center frequency.
@@ -132,45 +133,6 @@ for(const patch of [{angle:17},{quality:[0,2,2,256]},{width_low:256},{feed_high:
   assert.throws(()=>encodeProfile({...full,scene:{...full.scene,...patch}}));
 }
 console.log('PASS: full-bank encoding matches all eight scene presets, matched and original');
-
-// Exercise the actual scene form callbacks embedded in the standalone page.
-{
-  const source=fs.readFileSync('docs/index.html','utf8').split('<script>')[1].split('const el = id')[0];
-  const node=()=>({append(){},replaceChildren(){}});
-  const editor=Function('node',source+'\nreturn sceneEditor;')(node);
-  const fields={},buttons={};
-  const input=(parent,label,value)=>fields[label]={value:String(value)};
-  const button=(parent,label,callback)=>{buttons[label]=callback;};
-  let pending;
-  editor(node(),{profile:full,listening:{mode:0},renderer:{selected:'off'}},
-    {width:100,speakers:1},'USER2',input,button,(cmd,label,value)=>{
-      assert.equal(cmd,'profile');
-      pending=value;
-    });
-  buttons['Apply scene']();
-  assert.deepEqual(pending,full);
-  let i=0;
-  for(const name of ['Dry','Studio','Room','Panorama','Deep','Front','XL','Panorama 3D']){
-    for(const matched of [0,1]){
-      fields['Starting point'].value=name;
-      fields['Preset level'].value=String(matched);
-      fields['Starting point'].onchange();
-      buttons['Apply scene']();
-      assert.deepEqual(pending,{...full,scene:scenes[2*i+matched][0].scene});
-    }
-    i++;
-  }
-  fields['Trim (dB)'].value='-4.25';
-  fields['Decay (ms)'].value='1510';
-  fields['352.8–384 kHz'].value='0';
-  buttons['Apply scene']();
-  assert.equal(pending.scene.trim_quarter_db,17);
-  assert.equal(pending.scene.decay_10ms,151);
-  assert.equal(pending.scene.quality[3],0);
-  buttons['Clear scene']();
-  assert.deepEqual(pending,{...full,scene:null});
-  console.log('PASS: standalone scene form, conversions, 16 preset variants and clearing');
-}
 
 {
   const script=fs.readFileSync('docs/index.html','utf8').split('<script>')[1].split('</script>')[0];
@@ -249,251 +211,22 @@ console.log('PASS: full-bank encoding matches all eight scene presets, matched a
   console.log('PASS: WAV chunk bounds, impulse energy, both shelves, peak EQ, stereo trims and invalidation');
 }
 
-// Run the local designer using the generated script, its real WASM validator
-// and a small DOM fixture. No WebHID instance or USB session is available.
+// The fit of two headphone corrections agrees with the Python tool.
 {
-  const script=fs.readFileSync('docs/index.html','utf8').split('<script>')[1].split('</script>')[0];
-  const src=script.split('const el = id')[0];
-  const handlers=script.slice(script.indexOf('const demoEQ='),script.indexOf('function openPanel('));
-  const ui={},downloads=[];
-  class Element {
-    constructor(tag,text){
-      this.tag=tag;this.textContent=text;this.value='';this.children=[];
-    }
-    setAttribute(k,v){this[k]=v;}
-    get childElementCount(){return this.children.length;}
-    get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
-    append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
-    add(n){this.append(n);}
-    querySelector(){return null;}
-    remove(){this.parent.children=this.parent.children.filter(n=>n!==this);}
-    replaceChildren(...nodes){this.children=[];this.append(...nodes);this.value=nodes[0]?.value??'';}
-    focus(){}
-    select(){}
-    click(){}
-    showModal(){this.open=true;}
-    close(){this.open=false;}
-  }
-  const el=id=>ui[id]??=new Element();
-  const current={settings:{selected:1},profiles:structuredClone(banks)};
-  current.profiles.USER1.profile.bands=structuredClone(current.profiles.USER2.profile.bands);
-  current.profiles.USER2.profile.eq=true;
-  const before=structuredClone(current);
-  const asked=[];
-  let answer=true;
-  const start=Function('el','node','Option','current','connection','ticket','busy','selected',
-    'drawResponse','URL','setTimeout','submitEdit','window','document',src+'\n'+handlers+'\nreturn ()=>preview;');
-  const preview=start(el,(...args)=>new Element(...args),class {
-    constructor(text,value){this.value=value;}
-  },current,{},true,false,'USER2',(p,prior,ideal)=>{ui.chart=p;ui.ideal=ideal;},
-    {createObjectURL:b=>{downloads.push(b);return 'test';}},()=>{},()=>assert.fail('unexpected edit'),{confirm:text=>{asked.push(text);return answer;}},{querySelectorAll:()=>[]});
-  assert.equal(ui.eqFrom.value,'USER2');
-  ui.eqLoad.onclick();
-  assert.equal(asked.length,0);
-  assert.equal(ui.eqSlot.value,'USER2');
-  assert.deepEqual(preview().bands,current.profiles.USER2.profile.bands);
-  assert.equal(preview().eq,true);
-  ui.eqSlot.value='USER3';
-  ui.eqSlot.onchange();
-  assert.equal(ui.eqApply.disabled,false);
-  ui.eqFrom.value='USER1';
-  ui.eqLoad.onclick();
-  assert.match(ui.eqStatus.textContent,/EQ is off in USER1/);
-  assert.equal(preview(),null);
-  assert(ui.eqApply.disabled && ui.eqExport.disabled);
-  ui.eqFlat.onclick();
-  assert.equal(preview().preamp_db,0);
-  const row=ui.eqBands.children[0];
-  const [kind,hz,gain,q]=row.children.slice(1,5).map(label=>label.children[0]);
-  const input=(field,v)=>{field.value=String(v);field.oninput();};
-  input(kind,'HSC');input(hz,6250);input(q,.707);
-  input(row.children[6],6);
-  assert.equal(preview(),ui.chart);
-  assert.equal(preview().bands[0].db,6);
-  assert.equal(preview().preamp_db,-6);
-  assert.equal(+ui.eqGain.value,0);
-  ui.eqExport.onclick();
-  downloads[0].text().then(t=>{
-    assert.equal(t,'Preamp: -6 dB\nFilter 1: ON HSC Fc 6250 Hz Gain 6 dB Q 0.707\n');
-  }).catch(e=>{console.error(e);process.exitCode=1;});
-  input(gain,-3);
-  assert.equal(preview().preamp_db,0);
-  input(ui.eqGain,-4.25);
-  assert.equal(preview().preamp_db,-4.5);
-  for(const [field,bad] of [[ui.eqGain,1],[hz,20.5],[q,0],[gain,''],[gain,18.01]]){
-    const old=field.value;
-    input(field,bad);
-    assert.equal(preview(),null);
-    assert(ui.eqApply.disabled && ui.eqExport.disabled && ui.setSave.disabled);
-    ui.eqExport.onclick();
-    assert.equal(downloads.length,1);
-    input(field,old);
-  }
-  row.children[5].onclick();
-  assert.equal(preview(),null);
-  for(let i=0;i<11;i++)ui.eqAdd.onclick();
-  assert.equal(preview().bands.length,10);
-  assert.equal(ui.eqAdd.disabled,true);
-  // The pop-up leaves the equalizer alone until its filters are used, and
-  // replacing unsaved edits needs a confirmation.
-  const edited=preview();
-  ui.eqImportOpen.onclick();
-  assert(ui.eqImport.open);
-  ui.eqText.value='bad';
-  ui.eqText.oninput();
-  assert(ui.eqUse.disabled);
-  assert.equal(ui.eqImportStatus.className,'error');
-  ui.eqUse.onclick();
-  ui.eqExample.onclick();
-  assert(!ui.eqUse.disabled);
-  assert.equal(preview(),edited);
-  answer=false;
-  asked.length=0;
-  ui.eqUse.onclick();
-  ui.eqLoad.onclick();
-  assert.equal(asked.length,2);
-  assert.equal(preview(),edited);
-  answer=true;
-  ui.eqUse.onclick();
-  assert(!ui.eqImport.open);
-  assert.equal(preview().bands.length,5);
-  assert.deepEqual(current,before);
-  (async()=>{
-    const curve=start=>Array.from({length:10},(_,j)=>
-      'Filter '+(j+1)+': ON PK Fc '+(start*2**j)+' Hz Gain '+((-1)**j*2)+' dB Q 1.1').join('\n');
-    ui.targetSource.files=[new Blob([curve(24)])];
-    ui.targetGoal.files=[new Blob([curve(30)])];
-    const prior=preview();
-    await ui.targetPreview.onclick();
-    assert.match(ui.targetStatus.textContent,/20 bands/);
-    assert.equal(preview(),prior);
-    ui.targetFit.checked=true;
-    ui.targetFit.onchange();
-    await ui.targetPreview.onclick();
-    assert.equal(preview(),prior);
-    ui.eqUse.onclick();
-    const oracle=JSON.parse(execFileSync('python3',['-c',
-      'import sys,json;from host.target_eq import transfer; print(json.dumps(transfer(*sys.argv[1:],fit=True)))',
-      curve(24),curve(30)]));
-    assert.deepEqual(preview().bands,oracle.bands);
-    assert.equal(ui.ideal.bands.length,20);
-    assert.equal(ui.ideal.preamp_db,preview().preamp_db);
-    assert.equal(preview().preamp_db,oracle.preamp_db);
-    assert(ui.targetStatus.textContent.includes(oracle.rms_db.toFixed(2)+' dB RMS'));
-    assert(ui.targetStatus.textContent.includes(oracle.peak_db.toFixed(2)+' dB peak'));
-    ui.targetGoal.files=ui.targetSource.files;
-    await ui.targetPreview.onclick();
-    ui.eqUse.onclick();
-    assert.equal(preview().bands[0].db,0);
-    assert.equal(ui.ideal,null);
-    const pending=ui.targetPreview.onclick();
-    ui.eqExample.onclick();
-    await pending;
-    ui.eqUse.onclick();
-    assert.equal(preview().bands.length,5);
-    assert.deepEqual(current,before);
-    console.log('PASS: local headphone fit, exact cancellation, stale selection and Python agreement');
-  })().catch(e=>{console.error(e);process.exitCode=1;});
-  console.log('PASS: inline EQ draft, slot copy, text round-trip, headroom, slider, export and invalidation');
-}
-
-// Exercise the same profile view switch as the standalone page. No DOM
-// package or device is required. Switching depth must preserve draft nodes.
-{
-  const ui=fs.readFileSync('web/app.js','utf8');
-  const source=ui.slice(ui.indexOf('const profileViews='),ui.indexOf('function editView('));
-  let focused=null;
-  const node=(tag,text)=>({
-    tag,text,attrs:{},children:[],
-    append(child){this.children.push(child);},
-    setAttribute(k,v){this.attrs[k]=v;},
-    focus(){focused=this;}
-  });
-  const tabs=Function('node',source+'\nreturn profileTabs;')(node);
-  const editor=node('div');
-  const [basic,advanced]=tabs(editor,'USER1');
-  const [first,last]=editor.children[0].children;
-  assert.equal(basic.hidden,false);
-  assert.equal(advanced.hidden,true);
-  assert.equal(first.attrs['aria-controls'],basic.id);
-  assert.equal(last.id,advanced.attrs['aria-labelledby']);
-  assert.equal(first.tabIndex,0);
-  assert.equal(last.tabIndex,-1);
-  const draft={value:'-4.5'};
-  basic.append(draft);
-  let prevented=0;
-  const key=(button,key)=>button.onkeydown({key,preventDefault(){++prevented;}});
-  key(first,'ArrowRight');
-  assert.equal(focused,last);
-  assert.equal(last.attrs['aria-selected'],'true');
-  assert(basic.hidden && !advanced.hidden);
-  assert(!tabs(node('div'),'USER2')[0].hidden);
-  assert(!tabs(node('div'),'USER1')[1].hidden);
-  key(last,'Home');
-  key(first,'End');
-  key(last,'ArrowLeft');
-  key(first,'Tab');
-  assert.equal(prevented,4);
-  assert.equal(focused,first);
-  last.onclick();
-  first.onclick();
-  assert.equal(basic.children[0],draft);
-  assert(!basic.hidden && advanced.hidden);
-  console.log('PASS: Basic/Advanced keyboard controls, per-slot state and retained drafts');
-}
-
-// Draft checks include both tabs and all rows, even after a panel closes.
-{
-  const ui=fs.readFileSync('web/app.js','utf8');
-  const source=ui.slice(ui.indexOf('function draftValues('),ui.indexOf('function editView('));
-  const fields=[{type:'number',value:'-4',validity:{}},{type:'select-one',value:'studio'},
-    {type:'checkbox',checked:false}];
-  let notice,approved=false,prompts=[];
-  const editor={
-    hidden:false,
-    querySelectorAll(selector){
-      assert.equal(selector,'input,select,textarea');
-      return fields;
-    },
-    querySelector(selector){
-      assert.equal(selector,'.profileTabs');
-      return {before(item){notice=item;}};
-    }
-  };
-  const {trackEditor,allowDraftReset}=Function('node','el','ticket','selected','window',
-    source+'\nreturn {trackEditor,allowDraftReset};')(
-    ()=>({setAttribute(){}}),id=>{assert.equal(id,'editor'); return editor;},
-    true,'USER2',{confirm(message){prompts.push(message);return approved;}});
-  trackEditor(editor);
-  assert(notice.hidden && allowDraftReset('Refresh'));
-  assert.equal(prompts.length,0);
-  fields[0].value='-5';
-  editor.oninput();
-  assert(!notice.hidden && !allowDraftReset('Switch to USER1'));
-  assert.match(prompts[0],/USER1.*USER2/);
-  assert.equal(fields[0].value,'-5');
-  fields[0].value='-4';
-  fields[1].value='deep';
-  editor.onchange();
-  assert(!notice.hidden && !allowDraftReset('Refresh'));
-  fields[1].value='studio';
-  fields[2].checked=true;
-  assert(!allowDraftReset('Disconnect'));
-  fields[2].checked=false;
-  fields.push({type:'number',value:'0'});
-  editor.onclick();
-  assert(!notice.hidden && !allowDraftReset('Back up'));
-  fields.pop();
-  editor.onclick();
-  assert(notice.hidden && allowDraftReset('Back up'));
-  fields[0].validity.badInput=true;
-  assert(!allowDraftReset('Refresh'));
-  approved=true;
-  assert(allowDraftReset('Refresh'));
-  fields[0].validity.badInput=false;
-  trackEditor(editor);
-  assert(notice.hidden);
-  console.log('PASS: draft reset cancellation, hidden controls, invalid entry, EQ rows and revert');
+  const src=fs.readFileSync('docs/index.html','utf8').split('<script>')[1].split('</script>')[0].split('const el = id')[0];
+  const {headphoneTarget}=Function(src+'\nreturn {headphoneTarget};')();
+  const curve=start=>Array.from({length:10},(_,j)=>
+    'Filter '+(j+1)+': ON PK Fc '+(start*2**j)+' Hz Gain '+((-1)**j*2)+' dB Q 1.1').join('\n');
+  assert.throws(()=>headphoneTarget(curve(24),curve(30)),/20 bands/);
+  const got=headphoneTarget(curve(24),curve(30),true), oracle=JSON.parse(execFileSync('python3',['-c',
+    'import sys,json;from host.target_eq import transfer; print(json.dumps(transfer(*sys.argv[1:],fit=True)))',curve(24),curve(30)]));
+  assert.deepEqual(got.profile.bands,oracle.bands);
+  assert.equal(got.profile.preamp_db,oracle.preamp_db);
+  assert.equal(got.ideal.bands.length,20);
+  assert.equal(got.rms.toFixed(2),oracle.rms_db.toFixed(2));
+  assert.equal(got.peak.toFixed(2),oracle.peak_db.toFixed(2));
+  assert.equal(headphoneTarget(curve(24),curve(24)).profile.bands[0].db,0);
+  console.log('PASS: headphone fit and exact cancellation agree with Python');
 }
 
 // Every ? marker in the page has an explanation, and none is left unused.
@@ -504,7 +237,7 @@ console.log('PASS: full-bank encoding matches all eight scene presets, matched a
   assert(marks.length>=10);
   for(const m of marks) assert(help.helpTopics[m],m);
   for(const key of Object.keys(help.helpTopics)) assert(marks.includes(key) || app.includes("'"+key),key);
-  assert.equal(help.helpKey('Listening mode · USER2'),'Listening mode');
-  assert.equal(help.helpKey('Trim (dB)'),'Trim');
+  assert.equal(help.helpKey('Output range · Low'),'Output range');
+  assert.equal(help.helpKey('Preamp (dB)'),'Preamp');
   console.log('PASS: '+marks.length+' page help markers and '+Object.keys(help.helpTopics).length+' explanations');
 }

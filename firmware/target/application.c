@@ -232,12 +232,17 @@ static bool apply_editor(struct application *a)
                      editor->balance != m->balance || editor->width != m->width ||
                      editor->feed != m->feed || editor->listen[slot-1].depth != m->depth ||
                      editor->listen[slot-1].room != m->room ||
-                     !measured_change(m, c, editor->speakers != 0)))
+                     !measured_changeable(m, c))) {
+            r->audio.plan.step = 0; /* Mute instead of waiting for it. */
             return true;
+        }
         const struct timbre_slot *s = &r->bank.user[slot - 1];
         struct timbre_profile active = s->profile;
         timbre_effective(editor, slot, &active);
         if (live) {
+            if (!timbre_eq_prepare(&r->audio, &active))
+                return true;
+            measured_change(m, c, editor->speakers != 0);
             if (!timbre_eq_fade(&r->audio, &active))
                 return false;
             ++r->audio.space.switches;
@@ -420,7 +425,8 @@ static bool render(struct application *a, const struct port *p)
     struct timbre_peaks meter;
     bool was_primed=a->pipe.primed;
     if (!timbre_interval(&a->pipe, a->epoch, out, frames, loss,
-                         a->pair_quiet || a->usb.live.mute || (editor && editor->refresh), &meter))
+                         a->pair_quiet || a->usb.live.mute ||
+                             (editor && editor->refresh && !timbre_eq_preparing(&a->runtime.audio)), &meter))
         return false;
     if (app_adaptive(a) && was_primed && !a->pipe.primed) {
         /* Reject a partial tail that still depends on old FIR history. */

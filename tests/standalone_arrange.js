@@ -41,9 +41,6 @@ async function test(dir){
   assert.equal(record.length,488);
   for(const change of [{name:'ß'},{name:'123456789'},{name:' '},{slot:'USER4'},{eqText:'broken'}])
     await assert.rejects(arrangeProfiles(base,[{...choices[0],...change},...choices.slice(1)],'USER1'));
-  const expansive=structuredClone(choices);
-  expansive[0].source.profiles.USER2.renderer.selected='expansive';
-  await assert.rejects(arrangeProfiles(base,expansive,'USER1'),/Expansive/);
 
   class Element{
     constructor(tag,text){this.tag=tag;this.textContent=text;this.children=[];}

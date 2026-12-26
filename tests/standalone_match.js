@@ -60,7 +60,7 @@ print(json.dumps(rows))
   el('firmwareMatch').checked=true;
   let applied=null;
   const reset=Function('el','current','ticket','busy','bulkEdit','issue','row','connection',
-    src+'\n'+script.slice(script.indexOf('let matchPlan='),script.indexOf('// Sound transport for browsers'))+'\nreturn resetMatch;')(
+    src+'\nconst settled=async()=>{};\n'+script.slice(script.indexOf('let matchPlan='),script.indexOf('// Sound transport for browsers'))+'\nreturn resetMatch;')(
       el,snapshot,true,false,async text=>{applied=text;},msg=>{throw Error(msg);},(k,v)=>[k,v],{sound:false});
   await reset();
   assert.equal(el('estimate').rows.length,3,el('estimate').textContent);

@@ -14,8 +14,8 @@ const row = (name, value) => {
 };
 const hex = n => Number.isInteger(n) ? '0x'+n.toString(16).padStart(2,'0').toUpperCase() : '—';
 let classReturn=null;
-let current, selected, ticket, connection, busy=false, restoreText=null, soundOps=null;
-const filters=converterFilters;
+// ticket: this DAC accepts changes. busy: something is on its way to it.
+let current=null, ticket=false, connection=null, busy=false, restoreText=null, soundOps=null;
 const labNames=['',' room 30',' room 60'].flatMap(s=>['KEMAR direct','CIPIC 003','CIPIC 008','CIPIC 021'].map(x=>x+s))
   .concat(['Loudness','Bass','Expand','Mono','Loudness Room','Bass Room','Expand Room','Mono Room','Quiet','Live','Cinema','Personal']);
 function friendly(id) {
@@ -26,58 +26,6 @@ function friendly(id) {
 }
 
 
-function compareProfiles(data) {
-  const panel=el('bankDifferences');
-  panel.replaceChildren();
-  const rows=profileDifferences(data.profiles);
-  const complete=!!(data.discovery.capabilities&16);
-  const scope=complete?'profile':'EQ and scene';
-  const title=rows.length+' '+scope+' difference'+(rows.length===1?'':'s');
-  panel.append(node('summary','Compare all slots · '+title));
-  if (!rows.length) return panel.append(node('p','All readable '+scope+' settings match.'));
-  const table=node('table');
-  table.setAttribute('aria-label','Differences between stored profiles');
-  for(const [i,values] of [['Setting','USER1','USER2','USER3'],...rows].entries()) {
-    const tr=node('tr');
-    for(const [j,value] of values.entries()) {
-      const cell=node(i && j?'td':'th',value);
-      if(!i || !j) cell.setAttribute('scope',i?'row':'col');
-      tr.append(cell);
-    }
-    table.append(tr);
-  }
-  const bypass=complete && data.settings.bypass?'EQ bypass is on. ':data.health?.genre?genreNames[data.health.genre]+' replaces the stored EQ. ':'';
-  panel.append(node('p',bypass+'These are stored settings. The current sample rate may limit active effects.'),table);
-}
-function inspect(slot) {
-  selected=slot;
-  el('eqFrom').value=slot;
-  for (const btn of el('slots').children)
-    btn.setAttribute('aria-pressed', String(btn.textContent===slot));
-  const record=current.profiles[slot], p=record?.profile;
-  const expanded=el('editor').querySelector('[role=tabpanel]:not([hidden]) details[open]')?.id;
-  editView(record);
-  if(expanded && el(expanded)) el(expanded).open=true;
-  const panel=el('profile');
-  if (!p) return panel.replaceChildren(node('p','No profile available.'));
-  const shape=node('div',null,'eqShape');
-  panel.replaceChildren(node('strong', record.name),
-    node('p', 'EQ '+(p.eq?'on':'off')+'  ·  Preamp '+p.preamp_db+' dB'+(record.renderer?'  ·  Soundstage: '+stageText(stageNow(record,current.settings),record):'')),
-    shape);
-  plotEQ(shape,p,{rate:current.health.rate || 48000});
-  if (!p.bands.length) return panel.append(node('p','No EQ bands stored in this slot.'));
-  const table=node('table');
-  const add = (tag, values) => {
-    const line=node('tr');
-    for (const v of values) line.append(node(tag,v));
-    table.append(line);
-  };
-  add('th',['Filter','Hz','Q','Gain (dB)']);
-  for (const b of p.bands) add('td',[b.kind,b.hz,b.q,b.db]);
-  const values=node('details');
-  values.append(node('summary','Band values · '+p.bands.length),table);
-  panel.append(values);
-}
 function bankPanel(banks) {
   const panel=node('div'), label=node('label','Compare cached readings with a post-install backup'),
     input=node('input'), result=node('p');
@@ -110,26 +58,29 @@ function bankPanel(banks) {
   return panel;
 }
 function render(d) {
-  const h=d.health, a=d.diagnostics || {}, v=d.discovery;
-  el('state').textContent=v.sound?(v.read?'Read from the DAC · '+v.read:'By sound · not confirmed by the DAC'):(v.simulated?'Simulation':'Connected')+' · '+new Date().toLocaleTimeString();
+  const h=d.health, v=d.discovery;
+  el('state').textContent=v.sound?(v.read?'Read from the DAC · '+v.read:'By sound · not confirmed by the DAC'):v.simulated?'Simulation':'Connected';
   el('device').textContent=v.simulated?'Timbre simulator':(connection?.device?.productName || 'SNOWSKY MELODY');
-  el('version').textContent='OMEL '+v.version+' · '+hex(v.capabilities)+(v.uac?' · USB Audio Class '+v.uac:'');
-  el('jump').hidden=false;
-  el('techRow').hidden=false;
-  for(const k of ['quickSpatial','quickVolume','watch','defaults']) el(k).hidden=!ticket;
+  el('version').textContent=v.timbre?'Timbre '+v.timbre:v.sound && !v.read?'':'Older Timbre firmware';
+  el('version').title='OMEL '+v.version+' · '+hex(v.capabilities)+(v.uac?' · USB Audio Class '+v.uac:'');
+  renderSummary();
   renderPlayback(h,d.settings);
+}
+function renderSummary() {
+  const {health:h,settings:s}=current, cells={'Profile':nameOf(current),
+    'Sample rate':h.rate?h.rate/1000+' kHz':'—','Volume':h.host_loss==null?'—':h.host_muted?'Muted':-h.host_loss/2+' dB'};
+  el('transport').replaceChildren(...Object.entries(cells).map(([name,value])=>{
+    const cell=node('div');
+    cell.append(node('label',name),node('b',value));
+    if(name==='Profile' && h.changed) cell.append(node('small','changed, not saved'));
+    return cell;
+  }));
+}
+// Everything behind Show technical details.
+function renderTech(d) {
+  const h=d.health, a=d.diagnostics || {}, v=d.discovery;
   renderMeters({...h,buttons:a.session?.buttons},a.session?.stream);
   support(h);
-  const metrics={'Sample rate':h.rate?h.rate/1000+' kHz':'—',
-    'Host volume':h.host_loss===null?'—':(h.host_muted??h.mute)?'Muted':-(h.host_loss!=null?h.host_loss/2:h.loss_db)+' dB',
-    'Gain at refresh':a.effective_db==null?'—':a.effective_db+' dB',
-    'Output at refresh':a.released==null?'Unknown':a.released?'Released':'Inhibited'};
-  el('transport').replaceChildren();
-  for (const [name,value] of Object.entries(metrics)) {
-    const cell=node('div',null,name.endsWith('at refresh')?'tech':null);
-    cell.append(node('label',name),node('b',value));
-    el('transport').append(cell);
-  }
   el('chips').replaceChildren();
   for (const [i,addr] of ['0x31','0x33'].entries()) {
     const status=a.cadence?.[addr]?.after_filter_status;
@@ -278,19 +229,6 @@ function render(d) {
       stop.terminal+' · phase '+stop.phase+' · '+hex(stop.address)));
   }
   el('health').append(row('New underruns since refresh',d.newUnderruns ?? '—'));
-  const active='USER'+h.active_slot;
-  const requested=ticket?'USER'+d.settings.selected:null;
-  el('slots').replaceChildren();
-  for (const slot of Object.keys(d.profiles)) {
-    const button=node('button',slot);
-    button.onclick=()=>{
-      if(slot!==selected && allowDraftReset('Switch to '+slot)) inspect(slot);
-    };
-    el('slots').append(button);
-  }
-  compareProfiles(d);
-  inspect(selected || requested || (h.active_slot?active:'USER1'));
-  el('stack').hidden=!ticket;
   el('stackStatus').textContent=ticket?'Stop playback before checking the high-water mark.':'';
   el('stackStatus').className='';
   el('raw').textContent=JSON.stringify(d,null,2);
@@ -323,77 +261,163 @@ el('save').onclick=()=>{
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
-// Inspection is local. A tab switch only hides DOM, so a draft survives
-// a trip to the other tab. A new device snapshot rebuilds both panels.
-const profileViews=new Map();
-function profileTabs(box,slot) {
-  const tabs=node('div',null,'profileTabs');
-  tabs.setAttribute('role','tablist');
-  tabs.setAttribute('aria-label',slot+' settings');
-  box.append(tabs);
-  const choices=['Basic','Advanced'];
-  const panels=choices.map((name,i)=>{
-    const tab=node('button',name), panel=node('div',null,'profilePane');
-    tab.id='tab'+name;
-    panel.id='pane'+name;
-    tab.setAttribute('role','tab');
-    tab.setAttribute('aria-controls',panel.id);
-    panel.setAttribute('role','tabpanel');
-    panel.setAttribute('aria-labelledby',tab.id);
-    tabs.append(tab);
-    box.append(panel);
-    tab.onclick=()=>activate(i);
-    tab.onkeydown=event=>{
-      const key=event.key;
-      if(!['ArrowLeft','ArrowRight','Home','End'].includes(key)) return;
-      event.preventDefault();
-      const to=key==='Home'?0:key==='End'?1:1-i;
-      activate(to);
-      tabs.children[to].focus();
-    };
-    return panel;
-  });
-  function activate(i) {
-    profileViews.set(slot,i);
-    panels.forEach((panel,j)=>{
-      panel.hidden=i!==j;
-      tabs.children[j].tabIndex=i===j?0:-1;
-      tabs.children[j].setAttribute('aria-selected',String(i===j));
-    });
+const playing=()=>'USER'+current.settings.selected;
+const settled=async()=>{while(busy) await soundWait(20);};
+function say(text) { el('result').textContent=text; }
+
+// Changes take effect at once. The newest one of a kind replaces any that
+// still waits, and the page shows it as chosen until the DAC confirms.
+const queue=new Map();
+let sending=null;
+const wanted=(key,actual)=>queue.has(key)?queue.get(key).value:sending?.has(key)?sending.get(key).value:actual;
+function change(key,value,ops=[[key,'USER1',value]]) {
+  if(!connection || !ticket) return;
+  connection.prepare?.();
+  queue.set(key,{value,ops});
+  issue('');
+  if(connection.sound) soundButton('');
+  sync();
+  void pump();
+}
+const changeProfile=(key,value)=>change(key,value,[[key,playing(),value]]);
+async function pump() {
+  if(busy || !queue.size) return;
+  const link=connection, before=current, jobs=new Map(queue), ops=[...jobs.values()].flatMap(j=>j.ops);
+  busy=true;
+  sending=jobs;
+  queue.clear();
+  let next=null;
+  try {
+    next=link.sound?await sendSound(link,ops):await sendUSB(link,before,ops);
+  } catch(e) {
+    if(link!==connection) issue('The DAC was disconnected before it confirmed the change. Reconnect to see what it uses.');
+    else if(link.sound) {
+      el('state').textContent='Not sent';
+      issue(e.message);
+      soundButton('Send again',()=>{for(const [k,j] of jobs) if(!queue.has(k)) queue.set(k,j);issue('');soundButton('');link.prepare();sync();void pump();});
+    } else {
+      issue(e.message);
+      eqShown=null;
+      next=await link.snapshot(before).catch(()=>null);
+      if(!next && link===connection) {
+        await detach();
+        issue('The DAC stopped answering. Reconnect it. '+e.message);
+      }
+    }
+  } finally {
+    sending=null;
+    busy=false;
   }
-  activate(profileViews.get(slot)??0);
-  return panels;
+  if(link!==connection) return;
+  if(next) show(next);
+  else sync();
+  void pump();
 }
-// Compare actual form values, including hidden panels and dynamic rows.
-// A field restored to its original value no longer counts as a change.
-function draftValues(box) {
-  return JSON.stringify([...box.querySelectorAll('input,select,textarea')].map(field=>
-    [field.type,field.type==='checkbox'?field.checked:field.value,!!field.validity?.badInput]));
+async function sendUSB(link,before,ops) {
+  let now=await link.snapshot(before);
+  if(now.settings.selected!==before.settings.selected && ops.some(([command,slot])=>profileEdits.includes(command) && slot===playing())) {
+    say(nameOf(now)+' plays now, chosen on the DAC. Your last change was not used.');
+    eqShown=null;
+    return now;
+  }
+  let note='';
+  const rise=louder(now,ops), loss=now.health.host_loss;
+  if(rise>6 && loss!=null && loss<120 && !ops.some(op=>op[0]==='loss')) {
+    const lower=Math.min(120,loss+2*Math.ceil(rise));
+    now=await link.edit(now,'loss','USER1',lower);
+    note='Volume lowered by '+(lower-loss)/2+' dB first, because this plays louder.';
+  }
+  for(const [command,slot,value] of ops) now=await link.edit(now,command,slot,value);
+  say(note);
+  return now;
 }
-let editorBaseline=null;
-function editorChanged() {
-  const box=el('editor');
-  return !!ticket && !box.hidden && editorBaseline!==null && draftValues(box)!==editorBaseline;
+async function sendSound(link,ops) {
+  const rise=louder(current,ops);
+  if(rise>6 && !window.confirm('This plays about '+Math.round(rise)+' dB louder. Turn the volume down first, then choose OK.')) {
+    eqShown=null;
+    say('Nothing was sent.');
+    return current;
+  }
+  const next=await link.sendAll(ops,true);
+  say('Sent by sound. If you hear no change, send it again.');
+  return next;
 }
-function allowDraftReset(action) {
-  return !editorChanged() || window.confirm(action+' and discard unapplied edits in '+selected+
-    ' and shared controls? Cancel to keep editing. Only applied settings are on the DAC.');
+const profileEdits=['renderer','eq','profile','listen','name'];
+const nameOf=state=>state.profiles['USER'+state.settings.selected].name;
+// The equalizer as the DAC plays it, with the preset on top. Older firmware
+// plays the preset instead.
+function heard(s,p=s.profiles['USER'+s.settings.selected].profile) {
+  const mine=p.bands.filter(b=>b.db), preset=s.settings.bypass || crowded(s,p)?[]:genreBands[s.health.genre || 0];
+  const own=p.eq && !s.settings.bypass && (!preset.length || layers(s));
+  return {eq:own || !!preset.length,preamp_db:own?p.preamp_db:0,bands:[...(own?mine:[]),...preset]};
 }
-function trackEditor(box) {
-  const status=node('p',null,'draftStatus');
-  status.setAttribute('role','status');
-  box.querySelector('.profileTabs').before(status);
-  editorBaseline=draftValues(box);
-  const update=()=>{
-    const dirty=editorChanged();
-    status.hidden=!dirty;
-    status.textContent=dirty?'Unapplied edits · Apply one section at a time. Other edits will be discarded.':'';
+// Above 192 kHz the DAC has time for ten filters. The user's come first.
+const crowded=(s,p)=>s.health.rate>192000 && layers(s) && p.eq && p.bands.filter(b=>b.db).length>7;
+const layers=s=>!(s.discovery.features<2) && s.health.changed!=null;
+// How much louder ordinary music plays after a change, in dB. Only the EQ,
+// preamp and trims count. Every soundstage has roughly the same loudness.
+function louder(state,ops) {
+  const level=s=>{
+    const r=s.profiles['USER'+s.settings.selected], p=r.profile, trim=r[trimOwner(r)].trim_tenths/10;
+    const curve=eqCurves([heard(s)],48000)[0].filter(([hz])=>hz>=60 && hz<=8000);
+    return 10*Math.log10(curve.reduce((n,[,db])=>n+10**(db/10),0)/curve.length)-trim;
   };
-  box.oninput=box.onchange=box.onclick=update;
-  update();
+  const kinds=[...profileEdits,'select','save','genre','bypass'], parts=ops.filter(op=>kinds.includes(op[0]));
+  if(!parts.length) return 0;
+  const model=new SoundLink();
+  model.state=state;
+  return level(model.plan(parts).next)-level(state);
 }
-// Every soundstage choice, grouped by what it does to the music. Numbers are
-// positions in rendererNames.
+
+// One line of buttons for one setting. The colored one is in use.
+const controls=[];
+function choice(parent,title,options,{key,now,pick=v=>change(key,v),note=()=>'',usb}) {
+  const line=node('div',null,'choice'), label=node('span',title), set=node('div',null,'buttons'), small=node('small');
+  line.setAttribute('role','group');
+  line.setAttribute('aria-label',title);
+  if(usb) line.dataset.usb=usb;
+  addHelp(label,title);
+  const buttons=options.map(([value,text])=>{
+    const b=node('button',text);
+    b.type='button';
+    b.onclick=()=>{if(wanted(key,now())!==value) pick(value);};
+    set.append(b);
+    return [value,b];
+  });
+  line.append(label,set,small);
+  parent.append(line);
+  controls.push(()=>{
+    const used=wanted(key,now());
+    for(const [value,b] of buttons) b.setAttribute('aria-pressed',String(value===used));
+    small.textContent=note();
+    small.hidden=!small.textContent;
+  });
+  return line;
+}
+// A slider sends when it is let go.
+function slider(parent,title,range,{key,now,pick=v=>change(key,v),text,note=()=>'',usb}) {
+  const line=node('div',null,'choice'), label=node('span',title), field=node('input'), value=node('output'), small=node('small');
+  if(usb) line.dataset.usb=usb;
+  addHelp(label,title);
+  Object.assign(field,{type:'range',...range});
+  field.setAttribute('aria-label',title);
+  let held=false;
+  field.oninput=()=>{held=true;value.textContent=text(+field.value);};
+  field.onchange=()=>{held=false;pick(+field.value);};
+  line.append(label,field,value,small);
+  parent.append(line);
+  controls.push(()=>{
+    if(held) return;
+    const used=wanted(key,now());
+    field.value=used ?? field.min;
+    value.textContent=used==null?'Unknown':text(used);
+    small.textContent=note();
+    small.hidden=!small.textContent;
+  });
+  return line;
+}
+function signed(db) { return (db>0?'+':db<0?'−':'')+Math.abs(db)+' dB'; }
+
 const stageGroups=[
   ['No effect',[[1,'Off','Your music as recorded, with your EQ.']]],
   ['Wider stereo',[[12,'Natural','A little wider. A good first choice for music.'],[13,'Wide','Clearly wider.'],
@@ -415,7 +439,6 @@ const labGroups=[
   ['Enhancers with a room',['More bass and treble in quiet passages, in a room.','Bass harmonics, in a room.','Quieter quiet passages, in a room.',
     'Adjusts the width to suit the recording, in a room.'],31,boosts],
   ['Combinations','Several enhancers together.',35,['Quiet','Live','Cinema']],
-  ['Your own','Speakers with a separate EQ for each ear. Set it under Advanced, LAB 24.',38,['Personal']],
   ['Other methods','Another way to process stereo, for comparison.',39,['Classic','Split','Virtual']]
 ];
 const labChoices=labGroups.map(([title,about,first,names])=>[title,names.map((name,i)=>
@@ -426,422 +449,205 @@ const stageName=id=>{
   const lab=labInfo(id);
   return stageInfo(id)?.[1] ?? (lab?(id<39?lab[3]+' · ':'')+lab[1]:friendly(id));
 };
-// What a profile plays now: a position in rendererNames, or the name of an
-// older effect that the picker does not offer.
-function stageNow(record,settings) {
-  const id=rendererNames.indexOf(record.renderer?.selected ?? 'off'), slot=Number(selected.slice(-1));
+// What plays now: a position in rendererNames, or the name of an older
+// effect that this page does not offer.
+function stageNow(record,settings,slot) {
+  const id=rendererNames.indexOf(record.renderer?.selected ?? 'off'), l=record.listening;
+  if(id===38) return {old:'the older LAB 24 effect'};
+  if(id>1 && !settings.speakers) return {id:1,old:'an older switch that turns speaker effects off'};
   if(id>0) return {id};
-  if(slot===1 && settings.reference) return {id:settings.reference===1?12:13,old:'the Reference setting'};
-  if(record.listening.mode===1) return {id:1};
-  if(record.listening.mode>1) return {old:'the older listening mode '+modeLabels[record.listening.mode]};
+  if(slot===1 && settings.reference) return {id:settings.reference===1?12:13,old:'an older setting'};
+  if(l.mode===1) return {id:1};
+  if(l.mode>1) return {old:'the older listening mode '+modeLabels[l.mode]};
   if(record.profile.scene?.enabled) return {old:'a custom scene'};
-  if(settings.spatial===slot || settings.width!==100 || settings.crossfeed || record.listening.room || record.listening.depth)
-    return {old:'the shared stereo settings'};
+  if(record.profile.spatial || record.profile.crossfeed || settings.spatial===slot || settings.width!==100 || settings.crossfeed || l.room || l.depth)
+    return {old:'older stereo settings'};
   return {id:1,plain:true};
 }
-function stageText(now,record) {
-  return now.id?stageName(now.id)+(now.id>=5 && now.id<=14 && record.renderer.strength?' · '+record.renderer.strength+'%':''):now.old;
+const stageOf=state=>stageNow(state.profiles['USER'+state.settings.selected],state.settings,state.settings.selected);
+const scaled=id=>id>=5 && id<=14;
+function stageText(state,slot) {
+  const record=state.profiles['USER'+slot], now=stageNow(record,state.settings,slot), r=record.renderer;
+  return now.id?stageName(now.id)+(scaled(now.id) && r.strength && r.strength<100?' '+r.strength+'%':''):now.old;
 }
-function stagePicker(panel,record,settings,input,btn,apply) {
-  const now=stageNow(record,settings), r=record.renderer;
-  panel.id='soundstage';
+// Choosing a soundstage also clears every older effect that would hide it.
+function sendStage(id,{strength=100,trim=0,direct=100,early=100,late=100}={}) {
+  const slot=current.settings.selected, name=playing(), record=current.profiles[name], s=current.settings;
+  const now=stageNow(record,s,slot), l=record.listening, p=record.profile, ops=[];
+  if(p.scene?.enabled || p.spatial || p.crossfeed) ops.push(['profile',name,{...p,spatial:false,crossfeed:0,scene:null}]);
+  if(l.mode || l.strength || l.trim_tenths || l.depth || l.room)
+    ops.push(['listen',name,{mode:0,strength:0,trim_tenths:0,eq:l.eq,depth:0,room:0}]);
+  for(const [key,plain] of [['speakers',1],['width',100],['crossfeed',0],['spatial',0],['reference',0]])
+    if(s[key]!==plain) ops.push([key,'USER1',plain]);
+  const value=id===1?[1,0,0,0,0,0,0]:[1,id,scaled(id)?strength:100,trim,direct,early,late];
+  if(id!==1 || now.id!==1 || !now.plain) ops.push(['renderer',name,value]);
+  if(ops.length) change('renderer',value,ops);
+}
+// The soundstage the page shows: a waiting choice or what plays.
+function stageShown() {
+  const w=wanted('renderer',null), r=current.profiles[playing()].renderer, now=stageOf(current);
+  if(w) return {id:w[1] || 1,strength:w[2] || 100,trim:w[3],direct:w[4],early:w[5],late:w[6]};
+  const own=r.selected!=='off';
+  return {id:now.id,old:now.old,strength:own && r.strength || 100,trim:own?r.trim_tenths:0,
+    direct:own?r.direct:100,early:own?r.early:100,late:own?r.late:100};
+}
+function buildStage(panel) {
   const heading=node('p',null,'stageNow'), picker=node('div',null,'stages'), about=node('p',null,'stageAbout');
-  const choice=Object.assign(node('input'),{type:'hidden',value:String(now.id ?? 0)});
-  heading.append('Now: ',node('strong',stageText(now,record)));
-  if(now.old) heading.append(now.id?', from '+now.old+'.':'. Choosing anything here replaces it.');
-  picker.dataset.sound='';
   about.setAttribute('role','status');
-  panel.append(heading,picker,choice,about);
+  panel.append(heading,picker,about);
   function group(parent,title,choices,text=c=>c[1]) {
-    const line=node('div',null,'stageGroup');
+    const line=node('div',null,'choice'), set=node('div',null,'buttons');
     line.setAttribute('role','group');
     line.setAttribute('aria-label',title);
-    line.append(node('span',title));
+    line.append(node('span',title),set);
     for(const c of choices) {
-      if(c[0]===14 && selected!=='USER3') continue;
       const b=node('button',text(c));
       b.type='button';
       b.dataset.mode=c[0];
-      b.onclick=()=>pick(c[0]);
-      line.append(b);
+      b.title=c[2];
+      // Bring effects to a similar loudness. Strength stays as it was.
+      b.onclick=()=>{
+        const now=stageShown();
+        if(now.id!==c[0] || now.old) sendStage(c[0],{strength:now.strength,trim:c[0]>=15 && c[0]<=38?30:({3:2,4:8})[c[0]] ?? 0});
+      };
+      set.append(b);
     }
     parent.append(line);
   }
   for(const [title,choices] of stageGroups) group(picker,title,choices);
-  const labs=node('details',null,'labs'), title=node('summary','Lab effects · 27 more to try');
+  const labs=node('details',null,'labs'), title=node('summary','Lab effects · 26 more to try');
   addHelp(title,'Lab effects');
   labs.append(title);
-  for(const [name,choices] of labChoices) group(labs,name,choices,c=>c[0]<39?c[0]-14+' · '+c[1]:c[1]);
-  labs.open=now.id>=15;
+  for(const [name,choices] of labChoices) group(labs,name,choices);
+  labs.open=stageOf(current).id>=15;
   picker.append(labs);
-  const sliders=node('div',null,'fields stageStrength'), fine=node('details'), fineFields=node('div',null,'fields');
-  const strength=input(sliders,'Strength',r.strength||100,[20,40,60,80,100].map(i=>[i,i+'%']));
-  fine.append(node('summary','Fine-tune'),fineFields);
-  const level=input(fineFields,'Level (dB)',-r.trim_tenths/10,{min:-12,max:0,step:.1});
-  const sends=[['direct','Direct sound (%)'],['early','Reflections (%)'],['late','Reverb (%)']].map(([key,label])=>
-    input(fineFields,label,r.selected==='off'?100:r[key],{min:0,max:100,step:1}));
-  panel.append(sliders,fine);
-  const send=btn(panel,'',()=>{
-    const id=+choice.value, scaled=id>=5 && id<=14;
-    // With nothing older to override, Off leaves the shared stereo settings working.
-    const none=id===1 && (now.plain || (!record.listening.mode && !record.profile.scene?.enabled &&
-      !(selected==='USER1' && settings.reference)));
-    apply('renderer','Set the '+selected+' soundstage to '+stageName(id),
-      [1,none?0:id,scaled?+strength.value:id===1?0:100,Math.round(-level.value*10)||0,
-      // A hidden control must not change the sound.
-      ...sends.map(x=>x.closest('label').hidden?100:+x.value)]);
-  });
-  send.dataset.sound='';
-  function draw() {
-    const id=+choice.value;
-    for(const b of picker.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed',String(+b.dataset.mode===id));
-    sliders.hidden=!(id>=5 && id<=14);
-    fine.hidden=id<2;
-    sends.forEach(x=>{x.closest('label').hidden=id<5 || (id>=12 && id<=14);});
-    about.textContent=!id?'':(stageInfo(id) ?? labInfo(id))[2]+' '+
+  const again=part=>{const {id,...rest}=stageShown();sendStage(id,{...rest,...part});};
+  const strength=choice(panel,'Strength',[20,40,60,80,100].map(n=>[n,n+'%']),
+    {key:'strength',now:()=>stageShown().strength,pick:n=>again({strength:n})});
+  const fine=node('details'), extra=node('div');
+  fine.append(node('summary','Fine-tune'),extra);
+  panel.append(fine);
+  slider(extra,'Level',{min:-12,max:0,step:.1},{key:'level',now:()=>-stageShown().trim/10,text:signed,pick:n=>again({trim:Math.round(-n*10)})});
+  const sends=[['direct','Direct sound'],['early','Reflections'],['late','Reverb']].map(([key,name])=>
+    slider(extra,name,{min:0,max:100,step:1},{key,now:()=>stageShown()[key],text:n=>n+'%',pick:n=>again({[key]:n})}));
+  controls.push(()=>{
+    const now=stageShown(), id=now.id;
+    for(const b of picker.querySelectorAll('[data-mode]')) {
+      b.setAttribute('aria-pressed',String(+b.dataset.mode===id && !now.old));
+      if(+b.dataset.mode===14) b.hidden=!saves() && current.settings.selected!==3;
+    }
+    heading.hidden=!now.old;
+    heading.textContent='Now: '+now.old+'. Choosing anything here replaces it.';
+    strength.hidden=!!now.old || !scaled(id);
+    fine.hidden=!!now.old || !(id>1);
+    for(const x of sends) x.hidden=id<5 || (id>=12 && id<=14);
+    about.textContent=now.old?'':(stageInfo(id) ?? labInfo(id))[2]+' '+
       (id===1?'':id>=12 && id<=14 || id===39 || id===40?'Works up to 192 kHz.':'Works up to 96 kHz. Above that you hear plain stereo.');
-    send.textContent='Use '+(id?stageName(id):'this')+' on '+selected;
-    send.disabled=!id;
-  }
-  function pick(id) {
-    if(id!==+choice.value) level.value=id>=15 && id<=38?-3:({3:-.2,4:-.8})[id] ?? 0;
-    choice.value=String(id);
-    draw();
-  }
-  draw();
+  });
 }
-function editView(record) {
-  const box=el('editor');
-  box.hidden=!ticket || !record?.listening;
-  box.oninput=box.onchange=box.onclick=null;
-  editorBaseline=null;
-  box.replaceChildren();
-  if (box.hidden) return;
-  const {settings, discovery}=current;
-  function btn(parent,label,fn,primary=true) {
-    const b=node('button',label,primary?'apply':null);
-    b.onclick=fn;
-    parent.append(b);
-    return b;
-  }
-  function group(parent,label) {
-    const d=node('details');
-    const title=node('summary',label);
-    addHelp(title,label);
-    d.append(title);
-    parent.append(d);
-    return d;
-  }
-  function input(parent,label,value,options) {
-    const wrap=node('label',label);
-    const field=node(Array.isArray(options)?'select':'input');
-    if (Array.isArray(options)) {
-      for (const [index,text] of options) field.add(new Option(text,index));
-    } else {
-      Object.assign(field,{type:'number',required:true,...options});
-    }
-    field.value=value;
-    wrap.append(field);
-    addHelp(wrap,label);
-    parent.append(wrap);
-    return field;
-  }
-  const apply=(cmd,label,value=null,slot=selected)=>{
-    const invalid=[...box.querySelectorAll('input')].find(x=>!x.validity.valid && x.closest('details')?.open && !x.closest('[hidden]'));
-    if (invalid) return invalid.reportValidity();
-    let notice=editorChanged()?' Other unapplied edits will be discarded.':'';
-    try { if(connection?.sound) notice+=soundCost([[cmd,slot,value]]); }
-    catch(e) { issue(e.message);el('notice').scrollIntoView({block:'nearest'});return; }
-    if (window.confirm(label+'? This may increase playback level. Lower the host volume first.'+notice))
-      submitEdit(cmd,slot,value);
-  };
-  if(!discovery.simulated && (discovery.capabilities&32)) {
-    const panel=node('div'), note=node('p','The DAC saves applied changes by itself after audio has been stopped for about ten seconds. Everything except volume and mute comes back at the next start. Unapplied drafts are not saved. To start once without saved settings, hold volume up while plugging in.');
-    const status=node('p');
-    status.setAttribute('role','status');
-    panel.append(note);
-    const describe=j=>({saved:'Settings saved',pending:'Changes not saved yet',failed:'Saving failed',held:'Not saving by itself'})[j.state]+(j.reason?' ('+j.reason+')':'')+' · '+
-      (j.generation?'Generation '+j.generation+' · startup USER'+j.slot+' · brightness '+j.brightness+'%':'No saved generation');
-    async function persist(write) {
-      const link=connection,before=current;
-      if(!link || busy) return;
-      lock(true);
-      status.className='';
-      status.textContent='Checking device storage…';
-      try {
-        if(!write) {
-          status.textContent=describe(await link.journal(before));
-          return;
-        }
-        const result=await link.saveProfiles(before,prior=>{
-          if(connection!==link || current!==before) return false;
-          const ok=window.confirm(describe(prior)+'\n\nSave all applied settings now? Startup will use USER'+settings.selected+
-            ' with brightness '+settings.brightness+'%. Unapplied drafts, host volume and mute are excluded. Keep the DAC connected.');
-          if(ok) status.textContent='Saving and checking the device reply…';
-          return ok;
-        });
-        status.textContent=result?(result.changed?'Saved · ':'Already saved · ')+describe(result):'Save canceled.';
-      } catch(e) {
-        status.className='warn';
-        status.textContent=e.message;
-      } finally {lock(false);}
-    }
-    btn(panel,'Check saved settings',()=>persist(false),false);
-    btn(panel,'Save to DAC',()=>persist(true));
-    panel.append(status);
-    box.append(panel);
-  } else box.append(node('p',discovery.simulated?'Simulation resets after each edit.':changesLast(current)+' Each Apply sends one edit to the Melody.'));
-  const quick=node('div',null,'shortcuts');
-  box.append(quick);
-  btn(quick,'Activate '+selected,()=>apply('select','Activate '+selected+' and clear bypass')).dataset.sound='';
-  btn(quick,'Edit EQ',()=>{loadEQ(selected);openPanel('autoeq');},false).dataset.sound='';
-  const [basic,advanced]=profileTabs(box,selected);
-  function scope(panel,title) {
-    const area=node('div',null,'settingGroup');
-    area.append(node('h3',title));
-    panel.append(area);
-    return area;
-  }
-  if(record.renderer) {
-    const stage=scope(basic,'');
-    const title=stage.querySelector('h3');
-    title.textContent='Soundstage · '+selected;
-    addHelp(title,'Soundstage');
-    stagePicker(stage,record,settings,input,btn,apply);
-  }
-  const profile=scope(basic,selected+' · Equalizer');
-  const device=scope(basic,'All profiles · Device');
-  const setup=scope(advanced,'All profiles · Stereo & routing');
-  const effects=scope(advanced,selected+' · Older effects');
-  const stage=stageNow(record,settings);
-  effects.append(node('p',rendererNames.indexOf(record.renderer?.selected)>0?
-    'You can ignore these. They are not heard while Soundstage is set to '+stageName(stage.id)+'.':
-    'You can ignore these. Soundstage in Basic does the same job more simply and replaces them. They work up to 96 kHz. Above that you hear plain stereo.'));
-  const output=group(device,'Output & device preferences');
-  output.id='output';
-  const h=current.health;
-  if(h.host_muted) quick.append(node('small','Muted · use your host to unmute'));
-  else if(h.host_muted===false) btn(quick,'Mute DAC',()=>{
-    if(window.confirm('Mute playback without changing the volume? Use your host to unmute.'))
-      submitEdit('mute','USER1',1);
-  },false).dataset.usb='Mute with the volume buttons on your device.';
-  const volumeRow=node('div',null,'row');
-  volumeRow.dataset.usb='Use the volume buttons on your device.';
-  output.append(node('p','Volume affects playback. Host mute stays unchanged. The next host adjustment can replace this value.'),volumeRow);
-  const steps=settings.steps, unknown=h.host_loss==null, position=unknown?null:volumeStep(h.host_loss,steps);
-  const db=input(volumeRow,'Volume (dB)',unknown || h.host_loss>120?'':-h.host_loss/2,{min:-60,max:0,step:0.01});
-  db.placeholder='−60 to 0';
-  db.required=false;
-  const step=input(volumeRow,'Step (0–'+steps+')',position??'',{min:0,max:steps,step:1});
-  step.placeholder='0–'+steps;
-  step.required=false;
-  const note=node('small');
-  note.textContent=unknown?'Volume unknown':h.host_loss>120?'Below the local range · '+(-h.host_loss/2)+' dB':
-    'Requested '+(-h.host_loss/2)+' dB · '+(position===null?'between steps':position+' of '+steps);
-  const valid=field=>field.validity.valid && Number.isFinite(field.valueAsNumber);
-  const fromDb=()=>Math.ceil(-db.valueAsNumber*(steps/60))*(120/steps);
-  db.oninput=()=>{
-    step.value=valid(db)?volumeStep(fromDb(),steps):'';
-    note.textContent=valid(db)?'Will set '+(-fromDb()/2)+' dB':'Enter −60 to 0 dB.';
-  };
-  step.oninput=()=>{
-    db.value=valid(step)?-stepLoss(step.valueAsNumber,steps)/2:'';
-    note.textContent=valid(step)?'Will set '+db.value+' dB':'Enter a whole step from 0 to '+steps+'.';
-  };
-  btn(volumeRow,'Set volume',()=>{
-    if(!db.reportValidity() || !valid(db)) { db.focus(); return; }
-    const loss=fromDb();
-    apply('loss','Change playback volume to '+(-loss/2)+' dB',loss,'USER1');
-  });
-  output.append(note,node('p','Each step is '+(60/steps)+' dB. Step 0 is −60 dB. Mute is separate. The last step is 0 dB. Intermediate entries round quieter.'));
-  if(h.range_mask){
-    const range=['Low','High'];
-    output.append(row('Active converter range',h.active_range?range[h.active_range-1]:'No active readback'));
-    if(h.range_mask===3){
-      const line=node('div',null,'row preference');
-      const field=input(line,'Requested range',h.gain,[[0,'Low'],[1,'High']]);
-      line.append(node('small','The loudness stays the same. High leaves more room to turn it up. Your volume slider moves to match, and sound pauses for a moment.'));
-      btn(line,'Apply',()=>apply('gain','Switch to '+range[+field.value]+' output range',+field.value,'USER1'),false);
-      output.append(line);
-    }else output.append(node('p','Low range only. High range is unavailable on this board.'));
-  }
-  const dreNote=h.commanded_dre==null?'Staged for next stream':
-    ('Commanded '+(h.commanded_dre?'on':'off')+' · Effect unverified'+
-      (h.commanded_dre===settings.dre?'':' · Change pending'));
-  const status=bit=>h.preference_available&bit?h.preference_verified&bit?'Applied':'Staged for next stream':'Preference only';
-  for(const [key,title,value,choices,note] of [
-    ['filter','DAC filter',h.filter,filters.map((x,i)=>[i,x]),status(32)],
-    ['class_ab','Supply',settings.class_ab,[[0,'Class H · adaptive'],[1,'Class AB · fixed']],status(8)],
-    ['dre','DRE',settings.dre,[[0,'Off'],[1,'On']],h.preference_available&16?dreNote:status(16)],
-    ['brightness','Playback indicator',settings.brightness ? 100 : 0,[[0,'Off'],[100,'On']],h.preference_available&4?'Rate and slot pulses':'Preference only']
-  ]){
-    if(value==null) continue;
-    const line=node('div',null,'row preference'), field=input(line,title,value,choices);
-    const active=h['active_'+key];
-    const activeLabel=choices.find(([id])=>id===active)?.[1];
-    line.append(node('small',activeLabel && active!==value ?
-      'Active · '+activeLabel+' · Change pending for next stream' : note));
-    btn(line,'Apply',()=>apply(key,'Change '+title+' to '+(field.selectedOptions?.[0]?.textContent||field.value),+field.value,'USER1'),false);
-    output.append(line);
-  }
-  output.append(node('p','Preferences without hardware support only change the value in RAM. Profile backups include the filter on supported devices. Changes take effect on the next converter initialization.'));
-  if(!discovery.simulated && discovery.uac) {
-    const digital=group(setup,'Digital output · Untested');
-    digital.dataset.usb='Needs USB. Use Chrome or Edge on a computer.';
-    digital.append(node('p','Sends S/PDIF from the 3.5 mm jack to a receiver through a coaxial adapter. Nobody has tried this on a real receiver yet, so it may not work. It is off unless you turn it on.'),
-      node('p','Unplug headphones from the 3.5 mm jack first. The DAC cannot tell them from an adapter. EQ and volume apply, so turn the volume up for full level. The 4.4 mm jack keeps playing. DSD is not sent.'));
-    const digitalNote=node('p','Stop playback before changing it.');
-    digitalNote.setAttribute('role','status');
-    digital.append(digitalNote);
-    for(const on of [true,false]) btn(digital,on?'Turn on':'Turn off',()=>changeDigital(on,digitalNote),false);
-    const next=3-discovery.uac;
-    const mode=group(setup,'USB Audio · Class '+discovery.uac);
-    mode.dataset.usb='Needs USB. Use Chrome or Edge on a computer.';
-    mode.append(node('p','Class 1 supports older hosts up to 96 kHz. Class 2 supports up to 384 kHz. Switching requires dual-class firmware'+(savesSettings(current)?'.':' and lasts until power off.')));
-    const note=node('p','Stop playback and choose another sound output. The DAC will disconnect briefly. It then looks like a new device, so allow it if your computer asks.');
-    note.setAttribute('role','status');
-    mode.append(note);
-    btn(mode,'Check compatibility for Class '+next,()=>changeUSBClass(next,note),false);
-  }
-  if(current.health.microphone) {
-    const mic=current.health.microphone;
-    const panel=group(setup,'Headset microphone · '+(mic.requested?'On':'Off'));
-    panel.id='micPanel';
-    if(mic.diagnosticsUnavailable) panel.append(node('p','Microphone timing unavailable. Permission read successfully.'));
-    const stats=mic.diagnostics;
-    const details=node('div',null,'tech usbOnly');
-    panel.append(details);
-    if(stats) details.append(row('Capture',stats.fault?'Stopped · '+stats.fault:stats.phase),
-      row('Packets sent',stats.packets+' · '+stats.late+' late intervals'),
-      row('Peak service',stats.peak_us.toFixed(1)+' µs · DMA wait '+stats.max_poll_us+' µs'),
-      row('Clock adjustments',stats.corrections+' · last delta '+stats.last_delta));
-    details.append(row('Headset',mic.checking?'Checking…':!mic.valid?'Unknown':mic.detected?'Detected':'Absent'),
-      row('Accessory ADC2',mic.valid?String(mic.raw):'No current reading'),
-      row('Inline key band',['None','Low','Middle','High'][mic.key_band]),
-      row('Source',mic.available?'Available':'Unavailable'),
-      row('Host request',mic.alternate?([0,16,24][mic.alternate]+' bit · '+mic.rate_hz+' Hz'):'Idle'),
-      row('Requested gain',mic.requested_gain_db+' dB'),
-      row('Capture',mic.armed?(mic.packet_pending?'Packet queued':'Armed'):'Inactive'),
-      row('Overruns',mic.overruns));
-    if (mic.requested)
-      panel.append(node('p','Your computer or phone decides which apps can record. Choose Disable microphone to turn it off on the DAC.'));
-    if (mic.available && mic.valid && mic.detected && !mic.checking)
-      panel.append(node('p','Your computer lists the microphone separately from playback. Each can run at 44.1 or 48 kHz.'));
-    if (!mic.available || !mic.valid || mic.checking)
-      panel.append(node('p',!mic.available?'Reconnect with a microphone headset attached to check again.':
-        'Recording is paused. Refresh to check the headset before allowing recording again.'));
-    const action=btn(panel,mic.requested?'Disable microphone':'Enable microphone',()=>{
-      if(mic.requested && connection.sound) {
-        if(window.confirm('Turn off the headset microphone? Apps then record silence. Read from DAC still works.'+soundCost([['mic','USER1',false]])))
-          submitEdit('mic','USER1',false);
-        return;
-      }
-      if(mic.requested) return stopMicrophone();
-      if(window.confirm('Turn on the headset microphone? Apps allowed to use it can then record.'+(connection.sound?soundCost([['mic','USER1',true]]):'')))
-        submitEdit('mic','USER1',true);
-    },false);
-    const unavailable=!mic.available || !mic.valid || !mic.detected || mic.checking || mic.exhausted;
-    if(mic.refused) panel.append(node('small','It was turned off over USB. Turn it on there, or unplug the DAC.'));
-    action.disabled=!mic.requested && (unavailable || !!mic.refused);
-    const level=input(panel,'Microphone gain',mic.requested_gain_db,
-      Array.from({length:17},(_,i)=>[(i-16)*1.5,((i-16)*1.5)+' dB']));
-    level.disabled=unavailable;
-    const setLevel=btn(panel,'Apply microphone gain',()=>{
-      if(!window.confirm('Set microphone gain to '+level.value+' dB? This briefly interrupts a recording. The input level on your computer can change it again.'+
-        (connection.sound?soundCost([['mic-gain','USER1',Number(level.value)]]):''))) return;
-      submitEdit('mic-gain','USER1',Number(level.value));
-    },false);
-    setLevel.disabled=true;
-    level.addEventListener('change',()=>{setLevel.disabled=unavailable || Number(level.value)===mic.requested_gain_db;});
-  }
-  const label=group(profile,'Profile name · '+selected);
-  const name=input(label,'Name',record.name,{type:'text',maxLength:8,minLength:1});
-  btn(label,'Rename',()=>apply('name','Rename '+selected,name.value.toUpperCase()));
-  const global=group(device,'Global balance & bypass');
-  const fields=node('div',null,'fields');
-  global.append(fields);
-  const balance=input(fields,'Balance (dB)',(settings.balance-12)/2,{min:-6,max:6,step:0.5});
-  global.append(node('p','Negative attenuates left. Positive attenuates right.'));
-  btn(global,'Apply balance',()=>apply('balance','Set balance to '+balance.value+' dB',Number(balance.value)*2,'USER1'));
-  const bypass=settings.bypass?'Disable bypass':'Enable bypass';
-  btn(global,bypass,()=>apply('bypass',bypass,!settings.bypass,'USER1'),false).dataset.sound='';
 
-  const controls=group(setup,'Stereo & speakers');
-  if(rendererNames.indexOf(record.renderer?.selected)>0) controls.append(node('p','Mostly not used by '+selected+' while its Soundstage is '+stageName(stage.id)+'.'));
-  const buttons=group(device,'Volume buttons & steps');
-  const choices=labels=>labels.map((v,i)=>[i,v]);
-  if(Number.isInteger(current.health.genre)){
-    const panel=group(device,'EQ presets');
-    const field=input(panel,'Temporary EQ',current.health.genre,choices(genreNames));
-    panel.append(node('p','Replaces the active EQ while keeping its spatial settings. Backups keep your original EQ. Choose USER EQ to return. Applying clears bypass.'));
-    btn(panel,'Apply preset',()=>apply('genre','Use '+genreNames[field.value],+field.value,'USER1'));
+// Firmware before 0.2.0 stores every edit in the profile right away.
+const saves=()=>connection?.sound?connection.keeps:current?.health.changed!=null;
+function buildProfiles(panel) {
+  for(const slot of userSlots) {
+    const n=+slot.slice(-1), line=node('div',null,'profileRow'), text=node('div'), title=node('strong'), badge=node('span',null,'badge');
+    const about=node('small'), rename=node('input'), load=node('button','Load'), save=node('button','Save');
+    const field=node('label','Name');
+    Object.assign(rename,{type:'text',maxLength:8});
+    field.append(rename);
+    text.append(node('span',n,'slotNumber'),title,badge,about);
+    line.append(text,field,load,save);
+    panel.append(line);
+    load.dataset.sound='';
+    load.onclick=()=>{queue.clear();clearTimeout(eqTimer);eqTimer=null;eqShown=null;change('select',n,[['select',slot,null]]);};
+    save.onclick=()=>{flushEQ();change('save',n,[['save',slot,null]]);};
+    rename.onchange=()=>{
+      const name=rename.value.trim().toUpperCase();
+      rename.setCustomValidity(/^[ -~]{1,8}$/.test(name)?'':'Use up to eight plain letters, digits or signs.');
+      if(rename.reportValidity() && name!==current.profiles[slot].name) changeProfile('name',name);
+    };
+    controls.push(()=>{
+      const p=current.profiles[slot], on=wanted('select',wanted('save',current.settings.selected))===n;
+      const changed=on && current.settings.selected===n && current.health.changed;
+      title.textContent=p.name;
+      line.classList.toggle('playing',on);
+      badge.hidden=!on;
+      badge.textContent=changed?'Playing · changed':'Playing';
+      about.textContent=stageText(current,n)+' · '+(p.profile.eq && p.profile.bands.length?p.profile.bands.length+' EQ bands':'EQ off');
+      field.hidden=!on;
+      if(document.activeElement!==rename) rename.value=p.name;
+      load.disabled=on && !changed;
+      load.setAttribute('aria-label','Load '+p.name);
+      load.title=changed?'Go back to the saved version':'';
+      save.hidden=!saves();
+      save.disabled=on && !changed;
+      save.classList.toggle('apply',!!changed);
+      save.setAttribute('aria-label','Save what is playing as '+slot);
+    });
   }
-  for(const [key,title,options] of [
-    ['speakers','Speaker rendering',choices(['Off','On'])],
-    ['width','Stereo width (%)',{min:0,max:200,step:1}],
-    ['crossfeed','Crossfeed',choices(['Off','Light','Medium','Strong'])],
-    ['spatial','Spatial slot',choices(['Off','USER1','USER2','USER3'])],
-    ['reference','Reference',choices(['Off','Natural','Wide'])],
-    ['local_keys','Volume keys',choices(['Host HID','Device volume'])],
-    ['steps','Volume steps',[[60,'60'],[120,'120']]]
-  ]) {
-    const line=node('div',null,'row');
-    const field=input(line,title,settings[key],options);
-    btn(line,'Apply',()=>{
-      const rounding=key==='steps' && +field.value===60 && h.host_loss%2 && !connection?.sound;
-      apply(key,'Change '+title.toLowerCase()+(rounding?' and lower volume by 0.5 dB':''),+field.value,'USER1');
-    },false);
-    (key==='steps'||key==='local_keys'?buttons:controls).append(line);
-  }
-  const personal=group(effects,'LAB 24 · Personal EQ · '+selected);
-  personal.append(node('p','Three peaking bands per ear. Choose 24 · Personal under Soundstage, Lab effects to hear them.'));
-  const ears=record.personal.map(([hz,q,db],i)=>{
-    const fields=node('div',null,'fields');
-    const enabled=input(fields,(i<3?'Left ':'Right ')+(i%3+1),+!!hz,[[0,'Off'],[1,'On']]);
-    const freq=input(fields,'Hz',hz||1000,{min:20,max:20000,step:1});
-    const quality=input(fields,'Q',q?q/10:1,{min:0.1,max:20,step:0.1});
-    const gain=input(fields,'Gain (dB)',db/10,{min:-12,max:12,step:0.1});
-    enabled.onchange=()=>{freq.disabled=quality.disabled=gain.disabled=enabled.value==='0';};
-    enabled.onchange();
-    personal.append(fields);
-    return ()=>+enabled.value?[+freq.value,Math.round(+quality.value*10),Math.round(+gain.value*10)]:[0,0,0];
+  controls.push(()=>{el('oldFirmware').hidden=saves();});
+}
+function buildEQSwitch(panel) {
+  choice(panel,'EQ',[[true,'On'],[false,'Off']],{key:'eq',now:eqIsOn,pick:on=>sendEQ(on)});
+  if(Number.isInteger(current.health.genre)) choice(panel,'EQ presets',genreNames.map((name,i)=>[i,i?name:'None']),
+    {key:'genre',now:()=>current.health.genre,note:()=>!wanted('genre',current.health.genre)?'':layers(current)?crowded(current,current.profiles[playing()].profile)?
+      'Not playing. At this sample rate the DAC has no time for a preset on top of more than seven bands.':'Added to the equalizer below. Load turns it off.':
+      'This firmware plays the preset instead of the equalizer below.'});
+  const note=node('p',null,'note'), full=node('button','Use full strength');
+  full.type='button';
+  note.append(node('span'),' ',full);
+  panel.append(note);
+  full.onclick=()=>{const l=current.profiles[playing()].listening;changeProfile('listen',{...l,eq:100});};
+  controls.push(()=>{
+    const {eq}=current.profiles[playing()].listening;
+    note.hidden=eq===100;
+    note.firstChild.textContent='An older setting plays this EQ at '+eq+'% strength.';
   });
-  btn(personal,'Apply personal EQ',()=>apply('personal','Replace both ears on '+selected,ears.map(f=>f())));
-  const l=record.listening;
-  const listen=group(effects,'Listening mode · '+selected);
-  const f=node('div',null,'fields');
-  listen.append(f);
-  listen.id='listening';
-  const modes=modeLabels;
-  const mode=input(f,'Mode',l.mode,modes.map((name,i)=>[i,name]).filter(([i])=>i!==4 || selected==='USER3'));
-  const levels=[0,20,40,60,80,100].map(i=>[i,i+'%']);
-  const strength=input(f,'Strength',l.strength,levels);
-  const trim=input(f,'Trim (dB)',-l.trim_tenths/10,{min:-12,max:0,step:0.1});
-  const eq=input(f,'EQ strength',l.eq,levels);
-  const depth=input(f,'Depth',l.depth,levels);
-  const room=input(f,'Room',l.room,levels);
-  mode.onchange=()=>{
-    const direct=Number(mode.value)>=12, dry=Number(mode.value)<=1;
-    strength.disabled=direct||dry;
-    strength.options[0].disabled=!dry;
-    strength.value=dry?0:direct?100:Number(strength.value)||100;
-  };
-  mode.onchange();
-  btn(listen,'Apply listening',()=>apply('listen','Change listening on '+selected,{
-    mode:+mode.value,strength:+strength.value,trim_tenths:Math.round(-trim.value*10)||0,
-    eq:+eq.value,depth:+depth.value,room:+room.value
-  }));
-
-  sceneEditor(group(effects,'Custom spatial scene · '+selected),record,settings,selected,input,btn,apply);
-  const p=record.profile, param=group(profile,'Equalizer · '+selected);
-  param.id='equalizer';
-  param.append(node('p',(p.eq?'On':'Off')+' · '+p.bands.length+' band'+(p.bands.length===1?'':'s')+' · '+p.preamp_db+' dB preamp'));
-  btn(param,'Edit EQ',()=>{loadEQ(selected);openPanel('autoeq');}).dataset.sound='';
-  if(p.bands.length) btn(param,p.eq?'Turn EQ off':'Turn EQ on',()=>
-    apply('eq','Turn EQ '+(p.eq?'off':'on')+' in '+selected,{...p,eq:!p.eq}),false);
-  btn(param,'Reset EQ',()=>apply('eq','Flatten EQ and reset preamp on '+selected,{eq:false,preamp_db:0,bands:[]}),false).dataset.sound='';
-  trackEditor(box);
-  soundLimits();
+}
+function buildOutput(panel) {
+  const h=()=>current.health, s=()=>current.settings;
+  // In half dB. With 60 volume steps only whole dB exist.
+  slider(panel,'Volume',{min:0,max:120,step:1},{key:'loss',usb:'Use the volume buttons on your device.',
+    now:()=>h().host_loss==null || h().host_loss>120?null:120-h().host_loss,text:n=>signed(-(120-n)/2),
+    pick:n=>change('loss',n,[['loss','USER1',s().steps===60?2*Math.round((120-n)/2):120-n]]),
+    note:()=>h().host_muted?'Muted by your computer. Unmute it there.':''});
+  slider(panel,'Balance',{min:-6,max:6,step:.5},{key:'balance',now:()=>(s().balance-12)/2,pick:n=>change('balance',n,[['balance','USER1',n*2]]),
+    text:n=>n?(n<0?'Left':'Right')+' −'+Math.abs(n)+' dB':'Centered'});
+  if(h().range_mask===3) choice(panel,'Output range',[[0,'Low'],[1,'High']],{key:'gain',now:()=>h().gain,
+    note:()=>'The loudness stays the same. High leaves more room to turn it up.'});
+  // The converters take some settings only while they start.
+  const later=(key,value)=>()=>h()['active_'+key]!=null && h()['active_'+key]!==value()?'Starts with the next playback.':'';
+  if(h().filter!=null) choice(panel,'DAC filter',converterFilters.map((x,i)=>[i,x]),{key:'filter',now:()=>h().filter,note:later('filter',()=>h().filter)});
+  choice(panel,'Supply',[[0,'Class H'],[1,'Class AB']],{key:'class_ab',now:()=>s().class_ab,note:later('class_ab',()=>s().class_ab)});
+  choice(panel,'DRE',[[0,'Off'],[1,'On']],{key:'dre',now:()=>s().dre,
+    note:()=>h().commanded_dre!=null && h().commanded_dre!==s().dre?'Starts with the next playback.':''});
+}
+function buildDevice(panel) {
+  const h=()=>current.health, s=()=>current.settings;
+  choice(panel,'Playback indicator',[[0,'Off'],[25,'Dim'],[100,'Bright']],{key:'brightness',now:()=>s().brightness});
+  choice(panel,'Volume keys',[[0,'Your device'],[1,'The DAC']],{key:'local_keys',now:()=>s().local_keys});
+  choice(panel,'Volume steps',[[60,'60'],[120,'120']],{key:'steps',now:()=>s().steps});
+  if(h().microphone) {
+    const mic=()=>h().microphone;
+    const missing=()=>{const m=mic();return !m.available || !m.valid || !m.detected || m.checking || m.exhausted;};
+    choice(panel,'Headset microphone',[[true,'On'],[false,'Off']],{key:'mic',now:()=>mic().requested,
+      pick:on=>on || connection.sound?change('mic',on):void stopMicrophone(),
+      note:()=>mic().refused?'It was turned off over USB. Turn it on there, or unplug the DAC.':mic().checking?'Checking the headset.':
+        missing()?'Plug in a headset with a microphone.':''});
+    slider(panel,'Microphone gain',{min:-24,max:0,step:1.5},{key:'mic-gain',now:()=>mic().requested_gain_db,text:signed});
+  }
+  if(!current.discovery.uac) return;
+  const usb='Needs USB. Use Chrome or Edge on a computer.';
+  let digital=null;
+  const out=choice(panel,'Digital output',[[true,'On'],[false,'Off']],{key:'spdif',usb,now:()=>digital,
+    pick:on=>changeDigital(on,note,state=>{digital=state;sync();})});
+  const note=node('small','Untested. Sends S/PDIF from the 3.5 mm jack through a coaxial adapter. Unplug headphones from that jack first, and stop playback.');
+  note.setAttribute('role','status');
+  out.append(note);
+  const mode=choice(panel,'USB Audio',[[1,'Class 1'],[2,'Class 2']],{key:'uac',usb,now:()=>current.discovery.uac,pick:next=>changeUSBClass(next,classNote)});
+  const classNote=node('small','Stop playback first. The DAC reconnects and looks like a new device.');
+  classNote.setAttribute('role','status');
+  mode.append(classNote);
 }
 
 function issue(message) {
@@ -853,7 +659,8 @@ function micNotice(message) {
   el('micState').textContent=message || '';
 }
 async function stopMicrophone() {
-  if(busy || classReturn) return;
+  if(classReturn) return;
+  await settled();
   lock(true);
   let temporary=null;
   try {
@@ -868,9 +675,7 @@ async function stopMicrophone() {
     requireOK(temporary || link===connection,'DAC disconnected.');
     if(current && !temporary) {
       current.health.microphone=state;
-      // Keep unapplied edits, even if the microphone panel is stale.
-      if(ticket && !editorChanged()) editView(current.profiles[selected]);
-      else if(el('micPanel')) el('micPanel').hidden=true;
+      sync();
     }
     micNotice('');
     el('state').textContent='Microphone off · confirmed by DAC';
@@ -883,31 +688,53 @@ async function stopMicrophone() {
   }
 }
 el('micStop').onclick=stopMicrophone;
+let built='';
+// Draw once per connection, then only change values, so that nothing moves
+// or loses the focus under a finger.
+function sync() {
+  if(!built || !current) return;
+  for(const update of controls) update();
+  soundLimits();
+  syncEQ();
+}
+function clearPanels() {
+  controls.length=0;
+  for(const id of ['slots','eqSwitch','soundstage','outputRows','deviceRows']) el(id).replaceChildren();
+}
 function show(data) {
+  const last=current;
   micNotice(data.health.microphone?.armed?'Microphone in use':'');
-  if(current && data.health.underruns>=current.health.underruns &&
-     data.diagnostics.elapsed_ms>=current.diagnostics.elapsed_ms)
-    data.newUnderruns=data.health.underruns-current.health.underruns;
+  if(last && data.health.underruns>=last.health.underruns &&
+     data.diagnostics.elapsed_ms>=last.diagnostics.elapsed_ms)
+    data.newUnderruns=data.health.underruns-last.health.underruns;
   document.body.classList.remove('offline');
   current=data;
   ticket=!!(data.discovery.capabilities&16);
-  el('resetLasts').hidden=savesSettings(current);
-  el('backup').hidden=!ticket;
-  el('compare').hidden=!ticket;
-  el('match').hidden=!ticket;
+  el('access').textContent=ticket?'EDITABLE':'READ ONLY';
+  // A read by sound can find other parts than the page assumed.
+  const h=data.health, parts=ticket?[!!h.microphone,Number.isInteger(h.genre),h.range_mask].join():'';
+  if(built!==parts) {
+    clearPanels();
+    built=parts;
+    if(ticket) {
+      buildProfiles(el('slots'));
+      buildEQSwitch(el('eqSwitch'));
+      buildStage(el('soundstage'));
+      buildOutput(el('outputRows'));
+      buildDevice(el('deviceRows'));
+    }
+  }
+  render(data);
+  renderTech(data);
   resetMatch();
   restoreText=soundOps=null;
   el('restore').hidden=true;
-  el('comparison').textContent='Reads all three slots. No settings will be changed.';
-  el('access').textContent=ticket?'EDITABLE':'READ ONLY';
-  el('content').hidden=true;
-  render(data);
+  el('comparison').textContent='Nothing changes until you choose Restore.';
   el('welcome').hidden=true;
-  el('summary').hidden=false;
-  updateDestinations();
-  if(!eqEdited) loadEQ(eqLoaded || selected);
-  el('content').hidden=false;
-  el('result').textContent='';
+  el('summary').hidden=el('techRow').hidden=false;
+  el('live').hidden=!ticket;
+  if(!ticket) issue('This firmware shows its state but accepts no changes. Update it on the Flash firmware page.');
+  sync();
 }
 let focusBefore=null;
 function lock(on) {
@@ -915,37 +742,64 @@ function lock(on) {
   if(on) focusBefore=document.activeElement;
   busy=on;
   if(on) stopWatching();
-  el('micStop').disabled=on;
-  el('classCancel').disabled=on;
-  el('jump').inert=on;
+  el('micStop').disabled=el('classCancel').disabled=on;
   el('connect').disabled=el('connectNow').disabled=el('refresh').disabled=on;
-  el('content').inert=el('autoeq').inert=on;
+  el('live').inert=on;
   if(on) return;
   soundLimits();
   if(focusBefore?.isConnected && [null,document.body].includes(document.activeElement)) focusBefore.focus({preventScroll:true});
   focusBefore=null;
+  void pump();
 }
 async function detach() {
   stopWatching();
-  el('jump').hidden=true;
-  el('techRow').hidden=true;
   document.body.classList.add('offline');
   const old=connection;
   micNotice('');
-  connection=current=selected=ticket=null;
-  profileViews.clear();
+  connection=current=null;
+  ticket=false;
+  built='';
+  queue.clear();
+  clearTimeout(eqTimer);
+  eqTimer=eqShown=null;
+  clearPanels();
   resetMatch();
   support({});
-  soundLimits(false);
-  el('content').hidden=el('refresh').hidden=el('soundNote').hidden=true;
+  soundLimits();
+  say('');
+  el('live').hidden=el('refresh').hidden=el('soundNote').hidden=el('techRow').hidden=el('summary').hidden=true;
   el('welcome').hidden=false;
-  el('summary').hidden=true;
-  updateDestinations();
   el('state').textContent='No device connected';
   el('access').textContent='OFFLINE';
   el('connect').textContent='Connect DAC';
   if(old) await old.close().catch(()=>{});
 }
+// Notice the buttons on the DAC and the volume without being asked.
+let missed=0;
+setInterval(async()=>{
+  const link=connection, before=current;
+  if(!link?.glance || !ticket || busy || monitorTimer || document.hidden || plotDragged()) return;
+  try {
+    const g=await link.glance();
+    missed=0;
+    if(link!==connection || before!==current || busy) return;
+    const h=current.health, s=current.settings, p=current.profiles[playing()];
+    if(g.selected!==s.selected || g.changed!==h.changed || g.revision!==p.revision || g.genre!==h.genre || g.bypass!==s.bypass ||
+        g.soundstage!==p.renderer.selected) {
+      busy=true;
+      let next=null;
+      try { next=await link.snapshot(current); } finally { busy=false; }
+      if(link===connection) show(next);
+      return void pump();
+    }
+    if(g.rate===h.rate && g.host_loss===h.host_loss && g.host_muted===h.host_muted) return;
+    Object.assign(h,{rate:g.rate,host_loss:g.host_loss,host_muted:g.host_muted});
+    renderSummary();
+    sync();
+  } catch(e) {
+    if(link===connection && ++missed===5) issue('The DAC stopped answering. Click Refresh, or reconnect it.');
+  }
+},2000);
 function clearClassReturn(){
   classReturn=null;
   el('classReturn').hidden=true;
@@ -957,13 +811,15 @@ el('classCancel').onclick=()=>{
   el('connect').textContent='Connect DAC';
   issue('Verification stopped. Reconnect to inspect the current class.');
 };
-async function changeDigital(on,note){
+async function changeDigital(on,note,confirmed){
   const link=connection;
-  if(!link || busy) return;
+  await settled();
+  if(link!==connection) return;
   if(on && !window.confirm('Turn on the untested digital output? Make sure that a coaxial adapter, not headphones, is in the 3.5 mm jack.')) return;
   lock(true);
   try {
     const state=await link.changeSpdif(on);
+    confirmed(state.requested);
     note.textContent=state.requested?'On. It starts with the next playback.':'Off.';
   } catch(e) {
     note.textContent=e.message.startsWith('No reply')?'This firmware has no digital output.':e.message;
@@ -971,7 +827,8 @@ async function changeDigital(on,note){
 }
 async function changeUSBClass(next,note){
   const link=connection;
-  if(!link || busy || classReturn || !allowDraftReset('Change USB class')) return;
+  await settled();
+  if(link!==connection || classReturn) return;
   lock(true);
   let sent=false;
   try {
@@ -1014,7 +871,7 @@ async function changeUSBClass(next,note){
 }
 function classPID(target){return target===1?0x127:0x126;}
 async function refresh(device=null) {
-  if(busy) return;
+  await settled();
   lock(true);issue('');
   try {
     if(device) {
@@ -1026,6 +883,7 @@ async function refresh(device=null) {
     if(classReturn) await active.verifyClass(classReturn);
     const snapshot=await active.snapshot();
     requireOK(connection===active,'DAC disconnected during refresh.');
+    eqShown=null;
     show(snapshot);
     if(classReturn) {
       clearClassReturn();
@@ -1043,51 +901,11 @@ async function refresh(device=null) {
     } else issue(e.message);
   } finally { lock(false); }
 }
-async function submitEdit(command,slot,value,extra=[]) {
-  if(!ticket || busy || !connection) return;
-  const link=connection;
-  lock(true);issue('');
-  try {
-    if(!link.sound) el('state').textContent='Checking readback…';
-    let next=link.sound?await link.editAll(slot,[[command,value],...extra]):await link.edit(current,command,slot,value);
-    if(!link.sound) for(const [cmd,arg] of extra){
-      requireOK(link===connection,'Device disconnected.');
-      next=await link.edit(next,cmd,slot,arg);
-    }
-    requireOK(link===connection,'Device disconnected.');
-    show(next);
-    if(link.sound) {
-      el('result').textContent='Sent by sound. If nothing changed, send it again'+
-        (next.discovery.features?'':', or check that the DAC has the newest firmware')+'. '+changesLast(current);
-      return;
-    }
-    el('result').textContent='Device readback confirmed. '+changesLast(current);
-    if(command==='mic')
-      el('result').textContent=value?'Microphone on. Your computer or phone decides which apps can use it.':'Microphone disabled.';
-    if(command==='mic-gain')
-      el('result').textContent='Input gain request confirmed. The host can change it. Recording permission is unchanged.';
-    if(command==='mute')
-      el('result').textContent='Mute confirmed. Volume is unchanged. Use your host to unmute at a low level.';
-    if(command==='autoeq') {
-      inspect(slot);
-      el('eqTarget').textContent=slot+' EQ confirmed by device readback. '+changesLast(current);
-    }
-  } catch(e) {
-    if(link!==connection) return issue('The DAC was disconnected before it confirmed the change. Reconnect and check the settings.');
-    if(link.sound) {el('state').textContent='Not sent';return issue(e.message);}
-    ticket=false;
-    updateDestinations();
-    el('editor').hidden=true;
-    el('state').textContent='Refresh required';
-    if(command==='mic' || command==='mic-gain') micNotice('Microphone state unknown');
-    issue('Edit unconfirmed. '+(extra.length?'Some changes may have applied. ':'')+e.message);
-    el('notice').scrollIntoView({block:'nearest'});
-  } finally { lock(false); }
-}
 el('compareFile').onchange=async event=>{
   const file=event.target.files[0], link=connection;
   event.target.value='';
-  if(!file || busy || !ticket || !link || !allowDraftReset('Compare the backup')) return;
+  await settled();
+  if(!file || !ticket || link!==connection) return;
   lock(true);issue('');
   const result=el('comparison');
   restoreText=soundOps=null;
@@ -1099,16 +917,11 @@ el('compareFile').onchange=async event=>{
     requireOK(link===connection,'Device disconnected.');
     const data=await link.snapshot();
     const changes=await compareBackup(text,data);
-    if(data.health.genre) changes.push('Clear temporary EQ preset');
+    if(data.health.genre) changes.push('EQ preset');
     requireOK(link===connection,'Device disconnected.');
     show(data);
-    result.textContent=changes.length ? 'Changed fields · '+changes.join(', ') :
-      'All saved profiles, supported preferences and selection match. Revision counters are ignored.';
-    const version=JSON.parse(text).version;
-    if(version<3 && data.health.filter!==undefined)
-      result.textContent+=' This backup leaves the current filter unchanged.';
-    if(version===3 && data.health.filter===undefined)
-      result.textContent+=' The default filter cannot be checked on this device.';
+    result.textContent=changes.length ? 'Different from the DAC · '+changes.join(', ')+'.' :
+      'The DAC already has these profiles and settings.';
     if(link.sound){
       const ops=await soundRestore(text,data);
       if(!data.discovery.read) result.textContent='This page has not read the DAC, so it will send the whole backup.';
@@ -1118,24 +931,14 @@ el('compareFile').onchange=async event=>{
         el('restore').hidden=false;
       }
     } else if(changes.length){
-      const ops=await planRestore(text,data);
-      const staged=ops.filter(([cmd])=>['class_ab','dre','filter','brightness'].includes(cmd));
-      if(staged.length){
-        const labels={class_ab:['Class H','Class AB'],dre:['DRE off','DRE on'],filter:filters};
-        result.textContent+=' Requested preferences · '+staged.map(([k,,v])=>
-          k==='brightness'?'Indicator '+v+'%':labels[k][v]).join(', ')+'.';
-        if(staged.some(([cmd])=>cmd==='dre')) result.textContent+=data.health.preference_available&16?
-          ' DRE is staged for muted setup. Its effect is unverified.':' DRE is a preference only.';
-        if(staged.some(([cmd])=>cmd==='filter'||cmd==='class_ab'))
-          result.textContent+=' Converter changes take effect at the next muted setup.';
-      }
       restoreText=text;
       el('restore').hidden=false;
     }
-  } catch(e) { result.textContent=(result.textContent.startsWith('Changed fields')?result.textContent+' · Restore unavailable. ':'')+e.message; } finally { lock(false); }
+  } catch(e) { result.textContent=e.message; } finally { lock(false); }
 };
 el('backup').onclick=async()=>{
-  if(busy || !ticket || !connection || !allowDraftReset('Back up applied settings')) return;
+  await settled();
+  if(!ticket || !connection) return;
   if(connection.sound && !current.discovery.read) {
     issue(readFirst+' A backup needs the settings the DAC is using.');
     return el('notice').scrollIntoView({block:'nearest'});
@@ -1187,10 +990,10 @@ function downloadProfiles(text,name) {
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 el('connectNow').onclick=()=>el('connect').click();
-el('refresh').onclick=()=>{if(!busy && allowDraftReset('Refresh from DAC')) return refresh();};
+el('refresh').onclick=()=>{if(!busy) return refresh();};
 el('connect').onclick=async()=>{
   if(busy) return;
-  if(connection) return allowDraftReset('Disconnect')?detach():undefined;
+  if(connection) return detach();
   issue('');
   try {
     const filters=classReturn ? vendorFilters.filter(f=>f.productId===classPID(classReturn.expected)) : dacFilters;
@@ -1210,7 +1013,7 @@ if(!navigator.hid) {
   el('connect').disabled=true; // sound.js connects by sound instead
 } else {
   navigator.hid.addEventListener('disconnect',e=>{
-    if(e.device===connection?.device) {detach();issue('Melody disconnected.');}
+    if(e.device===connection?.device) {detach();issue('The DAC was disconnected.');}
   });
   window.addEventListener('pagehide',()=>detach());
   // Connect without a click to a DAC this browser may already use, both when
@@ -1244,8 +1047,8 @@ const bandColors=['#ff9f8a','#ffca82','#e8e07a','#a8e07f','#6fe0a8','#6fd9e0','#
 const hzText=hz=>hz<1000?Math.round(hz)+' Hz':(hz/1000).toFixed(hz<10000?2:1)+' kHz';
 const dbText=db=>(db>=.05?'+':db<=-.05?'−':'')+Math.abs(db).toFixed(1)+' dB';
 // Draw the EQ shape around 0 dB. Preamp only shifts the level, so it is left
-// out. With move, every band has a point that can be dragged.
-function plotEQ(host,profile,{prior,ideal,rate=48000,move}={}) {
+// out. Sound is what the line shows, by default the bands. With move, every band has a point that can be dragged.
+function plotEQ(host,profile,{ideal,sound=profile,rate=48000,move,dropped}={}) {
   let plot=host.plot;
   if(!plot?.svg.isConnected){
     host.replaceChildren();
@@ -1281,20 +1084,21 @@ function plotEQ(host,profile,{prior,ideal,rate=48000,move}={}) {
       if(plot.drag==null) return;
       plot.drag=null;
       plot.redraw();
+      plot.dropped?.();
     };
     svg.addEventListener('pointerup',drop);
     svg.addEventListener('pointercancel',drop);
     svg.addEventListener('pointerleave',()=>plot.probe.replaceChildren());
     new ResizeObserver(()=>{if(svg.isConnected && host.clientWidth && host.clientWidth!==plot.W) plot.redraw();}).observe(host);
   }
-  plot.redraw=()=>plotEQ(host,profile,{prior,ideal,rate,move});
-  plot.move=move;
+  plot.redraw=()=>plotEQ(host,profile,{ideal,sound,rate,move,dropped});
+  Object.assign(plot,{move,dropped});
   const {svg,art,points,probe}=plot, on=p=>({...p,eq:true,preamp_db:0});
   const W=host.clientWidth || 640, H=Math.round(Math.min(340,Math.max(230,W*.5)));
   Object.assign(plot,{W,H});
   svg.setAttribute('viewBox','0 0 '+W+' '+H);
   svg.setAttribute('aria-label','EQ shape without preamp, 20 Hz to 20 kHz at '+rate+' Hz');
-  const bands=profile.bands, drag=bands[plot.drag], lines=[profile,...[prior,ideal].filter(Boolean)].map(p=>p.eq || p===profile?on(p):{...p,preamp_db:0});
+  const bands=profile.bands, drag=bands[plot.drag], lines=[sound,...(ideal?[ideal]:[])].map(on);
   // While a band is dragged, also trace what it does by itself.
   const curves=eqCurves([...lines,...(drag?[on({bands:[drag]})]:[])],rate), held=drag && curves.pop();
   const peak=Math.max(...curves.flat().map(v=>Math.abs(v[1])),...bands.map(b=>Math.abs(b.db)));
@@ -1322,12 +1126,10 @@ function plotEQ(host,profile,{prior,ideal,rate=48000,move}={}) {
   }
   if(held) vector('path',{d:path(held),fill:'none',stroke:bandColors[plot.drag%10],'stroke-opacity':.7,'stroke-width':1.25},art);
   for(let i=curves.length-1;i>0;i--){
-    const target=ideal && i===curves.length-1;
-    vector('path',{d:path(curves[i]),fill:'none',stroke:target?'#ffca82':'#afbbff','stroke-width':1.75,
-      'stroke-dasharray':target?'2 4':'6 4'},art);
+    vector('path',{d:path(curves[i]),fill:'none',stroke:'#ffca82','stroke-width':1.75,'stroke-dasharray':'2 4'},art);
   }
   vector('path',{d:path(curves[0]),fill:'none',stroke:'#83ecc9','stroke-width':2.75,'stroke-linejoin':'round',
-    'stroke-linecap':'round','stroke-opacity':profile.eq?1:.45},art);
+    'stroke-linecap':'round','stroke-opacity':sound.eq?1:.45},art);
   // Points keep their elements, so a finger or pen stays on the one it holds.
   const count=move?bands.length:0;
   while(points.childElementCount>count) points.lastChild.remove();
@@ -1350,80 +1152,87 @@ function plotEQ(host,profile,{prior,ideal,rate=48000,move}={}) {
       hzText(hz)+'  '+dbText(db));
   };
 }
-function drawResponse(profile,prior,ideal) {
-  plotEQ(el('eqPlot'),profile,{prior,ideal,rate:+el('eqRate').value,move(i,hz,db){
-    bandList.children[i]?.move(hz,db);
-  }});
+const plotDragged=()=>el('eqPlot').plot?.drag!=null;
+function drawResponse(profile,ideal,sound) {
+  plotEQ(el('eqPlot'),profile,{ideal,sound,rate:current?.health.rate || 48000,dropped:scheduleEQ,
+    move(i,hz,db){bandList.children[i]?.move(hz,db);}});
 }
 
 const demoEQ='Preamp: -4 dB\nFilter 1: ON LS Fc 105 Hz Gain 3.5 dB Q 0.7\nFilter 2: ON PK Fc 400 Hz Gain -1.5 dB Q 1\nFilter 3: ON PK Fc 2300 Hz Gain 2.5 dB Q 1.25\nFilter 4: ON PK Fc 5500 Hz Gain -3 dB Q 2.1\nFilter 5: ON HS Fc 9500 Hz Gain 1 dB Q 0.8';
-// Text of the equalizer above, in AutoEQ format. Empty while it is invalid.
-let draftText='', eqEdited=false, eqLoaded=null, eqChosen=null; // eqChosen: slot picked under Save to
-let importSerial=0, preview=null, idealCurve=null;
+// Text of the equalizer on the page, in AutoEQ format. Empty while invalid.
+let draftText='', preview=null, idealCurve=null, importSerial=0;
+// The EQ of the DAC that the page last drew, and a change about to be sent.
+let eqShown=null, eqTimer=null, filling=false;
+const eqMark=p=>{
+  const bands=p.bands.filter(b=>b.db);
+  return backupJSON({bands,preamp_db:p.preamp_db});
+};
+const eqIsOn=()=>{const p=current.profiles[playing()].profile;return p.eq && !current.settings.bypass;};
+// The equalizer on the page as the DAC should play it.
+function sendEQ(on=true) {
+  clearTimeout(eqTimer);
+  eqTimer=null;
+  if(!preview || !current) return;
+  const {profile}=current.profiles[playing()], ops=[];
+  if(current.health.genre && !layers(current)) ops.push(['genre','USER1',0]);
+  if(on && current.settings.bypass) ops.push(['bypass','USER1',false]);
+  if(profile.eq!==on || eqMark(profile)!==eqMark(preview))
+    ops.push(['eq',playing(),{eq:on,preamp_db:preview.preamp_db,bands:preview.bands.filter(b=>b.db)}]);
+  if(ops.length) change('eq',on,ops);
+}
+// Wait until a value stops moving. A dragged point waits for its release.
+function scheduleEQ() {
+  if(filling || !ticket) return;
+  clearTimeout(eqTimer);
+  eqTimer=null;
+  if(plotDragged() || !preview || eqMark(preview)===eqShown && eqIsOn()) return;
+  connection.prepare?.();
+  eqTimer=setTimeout(()=>sendEQ(),connection.sound?1000:300);
+}
+function flushEQ() { if(eqTimer) sendEQ(); }
+// Bring the page to the EQ of the DAC, unless it is being changed here.
+function syncEQ() {
+  if(eqTimer || queue.has('eq') || sending?.has('eq') || plotDragged()) return;
+  const {profile}=current.profiles[playing()], mark=eqMark(profile);
+  if(mark!==eqShown && !(preview && eqMark(preview)===mark)) {
+    idealCurve=null;
+    filling=true;
+    try { designEQ(profile); } finally { filling=false; }
+  }
+  eqShown=mark;
+  el('eqDesigner').classList.toggle('unused',!eqIsOn() || !!current.health.genre && !layers(current));
+  previewResponse();
+}
 function previewResponse() {
-  const slot=el('eqSlot').value;
-  const record=ticket && current?.profiles[slot];
-  const display=preview;
-  const saved=preview && record?.profile, prior=saved?.bands.length?saved:null;
-  if(display){
-    drawResponse(display,prior,idealCurve);
-    el('eqLegend').replaceChildren(node('span','Equalizer'),
-      ...(prior?[node('span',slot)]:[]),...(idealCurve?[node('span','Before fit','targetTrace')]:[]),
+  if(preview){
+    const sound=current?heard(current,{...preview,eq:eqIsOn()}):{...preview,eq:true};
+    drawResponse(preview,idealCurve,sound.eq?sound:{...preview,eq:false});
+    el('eqLegend').replaceChildren(node('span',current?.health.genre?'Equalizer with '+genreNames[current.health.genre]:'Equalizer'),...(idealCurve?[node('span','Before fit','targetTrace')]:[]),
       node('small','Preamp not drawn'));
   } else {
     el('eqPlot').replaceChildren(node('span','Waiting for valid filters','eqWaiting'));
     el('eqLegend').replaceChildren(node('small','20 Hz – 20 kHz'));
   }
   el('eqExport').disabled=!preview;
-  el('eqApply').disabled=!(record && preview && connection);
   el('setSave').disabled=!preview?.bands.length;
-  el('setStatus').textContent=preview?.bands.length?
-    'Measured effects run at 44.1, 48, 88.2 and 96 kHz. Higher rates bypass them.':
-    'Add at least one band above.';
-  el('eqTarget').textContent=!connection?'Connect your DAC to save this EQ to a profile.':!ticket?'This DAC does not accept changes.':
-    !record?'Choose a profile to save to.':
-    (current.settings.selected===Number(slot.slice(-1))?'Selected slot. ':'')+
-    (current.settings.bypass?'Bypass is on. ':'')+'Saving replaces only the EQ in '+slot+(savesSettings(current)?'':', until power off')+'. The graph leaves out speaker effects and EQ strength.';
+  el('setStatus').textContent=preview?.bands.length?'':'Add at least one EQ band above first.';
 }
 el('setSave').onclick=async()=>{
   const profile=preview, start=el('setStart').value, match=el('setMatch').checked;
   if(!profile || busy) return;
   el('setSave').disabled=true;
   try{
-    el('setStatus').textContent=match?'Measuring all three profiles locally…':'Preparing backup…';
+    el('setStatus').textContent=match?'Measuring all three profiles…':'Preparing backup…';
     const text=await listeningSet(profile,start,match);
     if(preview!==profile || start!==el('setStart').value || match!==el('setMatch').checked) return;
     const banks=JSON.parse(text).user_slots;
     const trims=userSlots.map(k=>k+' '+(-banks[k].renderer[3]/10)+' dB').join(' · ');
     downloadProfiles(text,'timbre-listening-set.json');
-    el('setStatus').textContent=trims+'. Backup prepared. Use Compare or restore to load it into the DAC.';
+    el('setStatus').textContent=trims+'. Open the file under Compare or restore a backup to use it.';
   }catch(e){el('setStatus').textContent=e.message;}
   finally{el('setSave').disabled=!preview?.bands.length;}
 };
-el('setStart').onchange=el('setMatch').onchange=()=>{el('setStatus').textContent='Download a new backup to include these choices.';};
-function updateDestinations(){
-  el('options').hidden=!ticket;
-  el('eqRename').value='';
-  el('eqActivate').checked=false;
-  el('options').open=false;
-  const field=el('eqSlot');
-  field.replaceChildren(new Option('Choose a slot',''));
-  field.disabled=!ticket;
-  const source=el('eqFrom');
-  source.replaceChildren();
-  el('eqSource').hidden=!ticket;
-  if(ticket) for(const name of ['USER1','USER2','USER3']){
-    const p=current.profiles[name];
-    const label=name+(p.name===name?'':' · '+p.name);
-    field.add(new Option(label,name));
-    source.add(new Option(label,name));
-  }
-  if(ticket) {
-    source.value=eqLoaded || selected || 'USER1';
-    field.value=eqEdited && eqChosen || source.value;
-  }
-  previewResponse();
-}
+el('setStart').onchange=el('setMatch').onchange=()=>{el('setStatus').textContent='';};
 function showImport(message=''){
   idealCurve=null;
   const status=el('eqStatus');
@@ -1437,16 +1246,11 @@ function showImport(message=''){
       validateEQ(encodeEQ(new Uint8Array(102),profile));
       preview=profile;
       const count=profile.bands.length;
-      status.textContent=count+' active band'+(count===1?'':'s')+' · '+profile.preamp_db+' dB preamp with headroom correction';
-    } else status.textContent='Add a band, load a profile or import AutoEQ.';
+      status.textContent=count+' band'+(count===1?'':'s')+' · '+profile.preamp_db+' dB preamp in use';
+    } else status.textContent='Add a band or import AutoEQ.';
   }catch(e){status.className='error';status.textContent=e.message;}
   previewResponse();
 }
-for(const rate of [44100,48000,88200,96000,176400,192000,352800,384000])
-  el('eqRate').add(new Option(rate/1000+' kHz',rate));
-el('eqRate').value='48000';
-el('eqRate').onchange=previewResponse;
-el('eqSlot').onchange=()=>{eqChosen=el('eqSlot').value;previewResponse();};
 function populateEQ(text,error=''){
   draftText=text;
   showImport(error);
@@ -1454,7 +1258,6 @@ function populateEQ(text,error=''){
 // Every edit passes through the same parser as imported AutoEQ text.
 const bandList=el('eqBands');
 function changedBand(){
-  eqEdited=true;
   const rows=[...bandList.children];
   el('eqAdd').disabled=rows.length>=10;
   el('eqCount').textContent=rows.length+' / 10 bands';
@@ -1472,42 +1275,57 @@ function changedBand(){
     return;
   }
   populateEQ(text);
+  scheduleEQ();
 }
 function insertBand(b){
   const line=node('div',null,'tuneBand');
   line.setAttribute('role','group');
+  const head=node('div',null,'bandHead');
   line.number=node('b');
-  line.append(line.number);
+  line.append(head);
+  // What the band changes: around its frequency, everything below or above.
+  let kind=b.kind;
+  const kinds=node('div',null,'buttons');
+  kinds.setAttribute('role','group');
+  kinds.setAttribute('aria-label','Filter type');
+  const types=[['PK','Peak'],['LSC','Low'],['HSC','High']].map(([type,title])=>{
+    const button=node('button',title);
+    button.type='button';
+    button.title=type==='PK'?'Around this frequency':type==='LSC'?'Everything below':'Everything above';
+    button.onclick=()=>{kind=type;mark();changedBand();};
+    kinds.append(button);
+    return [type,button];
+  });
+  const mark=()=>{for(const [type,button] of types) button.setAttribute('aria-pressed',String(type===kind));};
+  mark();
+  const remove=node('button','×','remove'), slider=node('input');
+  head.append(line.number,kinds,remove);
   function field(name,value,min,max,step){
-    const label=node('label',name), entry=node(step?'input':'select');
-    if(step) Object.assign(entry,{type:'number',min,max,step,required:true});
-    else for(const [type,title] of [['PK','Peak'],['LSC','Low shelf'],['HSC','High shelf']])
-      entry.add(new Option(title,type));
-    entry.value=value;
+    const label=node('label',name), entry=node('input');
+    Object.assign(entry,{type:'number',min,max,step,required:true,value});
     label.append(entry);
     line.append(label);
     entry.oninput=changedBand;
     return entry;
   }
-  const kind=field('Filter',b.kind), hz=field('Hz',b.hz,20,20000,1);
+  const hz=field('Hz',b.hz,20,20000,1);
   const gain=field('dB',b.db,-18,18,.01), q=field('Q',b.q,.1,20,.001);
-  const remove=node('button','×'), slider=node('input');
   remove.setAttribute('aria-label','Remove band');
   remove.title='Remove band';
   remove.onclick=()=>{
     const next=line.nextElementSibling || line.previousElementSibling;
     line.remove();
     changedBand();
-    (next?.querySelector('select') || el('eqAdd')).focus();
+    (next?.querySelector('input') || el('eqAdd')).focus();
   };
   Object.assign(slider,{type:'range',min:-18,max:18,step:.01,value:b.db});
   slider.setAttribute('aria-label','Gain in dB');
   slider.oninput=()=>{gain.value=slider.value;changedBand();};
   gain.oninput=()=>{slider.value=gain.value;changedBand();};
-  line.read=()=>({kind:kind.value,hz:hz.valueAsNumber,db:gain.valueAsNumber,q:q.valueAsNumber});
+  line.read=()=>({kind,hz:hz.valueAsNumber,db:gain.valueAsNumber,q:q.valueAsNumber});
   // Drag on the graph.
   line.move=(f,db)=>{hz.value=f;gain.value=slider.value=db;changedBand();};
-  line.append(remove,slider);
+  line.append(slider);
   bandList.append(line);
   return hz;
 }
@@ -1526,27 +1344,7 @@ el('eqAdd').onclick=()=>{
   hz.focus();
   hz.select();
 };
-el('eqFlat').onclick=()=>{
-  if(!eqEdited || window.confirm('Replace the EQ you are editing with a flat one?')) designEQ();
-};
-// Replace the equalizer with a copy of one profile's EQ.
-function loadEQ(slot){
-  const source=current?.profiles[slot];
-  if(!ticket || !source?.profile) return;
-  if(eqEdited && !window.confirm('Replace the EQ you are editing with '+slot+'?')) return;
-  if(!source.profile.eq && source.profile.bands.length){
-    bandList.replaceChildren();
-    el('eqAdd').disabled=false;
-    el('eqCount').textContent='0 / 10 bands';
-    populateEQ('','EQ is off in '+slot+'. Turn it on in the profile settings to load it.');
-  } else designEQ(source.profile);
-  eqEdited=false;
-  eqChosen=null;
-  eqLoaded=slot;
-  el('eqFrom').value=el('eqSlot').value=slot;
-  previewResponse();
-}
-el('eqLoad').onclick=()=>loadEQ(el('eqFrom').value);
+el('eqFlat').onclick=()=>designEQ();
 el('eqExport').onclick=()=>{
   if(!preview) return;
   const link=node('a');
@@ -1577,7 +1375,6 @@ el('eqImportOpen').onclick=()=>el('eqImport').showModal();
 el('eqCancel').onclick=()=>el('eqImport').close();
 el('eqUse').onclick=()=>{
   if(el('eqUse').disabled) return;
-  if(eqEdited && !window.confirm('Replace the EQ you are editing with the imported filters?')) return;
   designEQ(autoEQDraft(el('eqText').value));
   idealCurve=importIdeal;
   previewResponse();
@@ -1617,64 +1414,11 @@ el('eqFile').onchange=async event=>{
     if(serial===importSerial) setImport(text);
   }catch(e){if(serial===importSerial) setImport('',e.message);}
 };
-el('eqApply').onclick=async()=>{
-  const slot=el('eqSlot').value;
-  if(!ticket || !connection || busy || !slot || !preview) return;
-  const user=current.profiles[slot];
-  const name=el('eqRename'), label=name.value.trim().toUpperCase(), extra=[];
-  name.setCustomValidity(!name.value || (label && /^[ -~]{1,8}$/.test(name.value))?'':'Use up to eight printable ASCII characters.');
-  if(!name.validity.valid) el('options').open=true;
-  if(!name.reportValidity()) return;
-  if(label) extra.push(['name',label]);
-  if(el('eqActivate').checked) extra.push(['select',null]);
-  if(!allowDraftReset('Save EQ')) return;
-  const draft=draftText;
-  let cost='';
-  try { if(connection.sound) cost=soundCost([['autoeq',slot,draft],...extra.map(([c,v])=>[c,slot,v])]); }
-  catch(e) { el('eqTarget').textContent=e.message;return; }
-  if(window.confirm('Replace the EQ in '+slot+' ('+user.name+') with '+preview.bands.length+
-      ' filters at '+preview.preamp_db+' dB preamp'+(label?', rename to '+label:'')+
-      (el('eqActivate').checked?', switch to it and turn EQ on':'')+'? Lower playback volume first. '+changesLast(current)+cost))
-  {
-    // A verified save shows new readings and reloads the stored EQ. After a
-    // failure the edits stay in the equalizer.
-    const before=current;
-    eqEdited=false;
-    await submitEdit('autoeq',slot,draft,extra);
-    if(!current || current===before) eqEdited=true;
-    else {
-      loadEQ(slot);
-      el('eqTarget').textContent=connection?.sound?
-        'Sent to '+slot+' by sound. If nothing changed, send it again. '+changesLast(current):
-        'Saved to '+slot+' and checked. '+changesLast(current);
-    }
-  }
-};
 for(const n of document.querySelectorAll('[data-help]')) addHelp(n,n.dataset.help);
 el('helpClose').onclick=()=>el('help').close();
 el('help').onclick=e=>{if(e.target===el('help')) el('help').close();};
 designEQ();
-eqEdited=false;
-updateDestinations();
 
-function openPanel(id){
-  const panel=el(id);
-  if(!panel) return;
-  if(panel.tagName==='DETAILS'){
-    const pane=panel.closest('[role=tabpanel]');
-    if(pane){
-      if(pane.hidden) el(pane.getAttribute('aria-labelledby')).click();
-      for(const other of pane.querySelectorAll('details')) other.open=false;
-    }
-    panel.open=true;
-  }
-  panel.scrollIntoView({block:'start'});
-  panel.querySelector('summary,button')?.focus({preventScroll:true});
-}
-el('quickEQ').onclick=()=>openPanel('autoeq');
-el('quickProfiles').onclick=()=>openPanel('banks');
-el('quickSpatial').onclick=()=>{if(el('paneBasic')?.hidden) el('tabBasic').click();openPanel(el('soundstage')?'soundstage':'banks');};
-el('quickVolume').onclick=()=>openPanel('output');
 // Meters, converter readings and diagnostics help with faults, not listening.
 el('techToggle').onclick=()=>{
   const on=document.body.classList.toggle('showTech');
@@ -1682,18 +1426,9 @@ el('techToggle').onclick=()=>{
   el('techToggle').textContent=on?'Hide technical details':'Show technical details';
   if(!on && monitorTimer) stopWatching();
 };
-// The browser asks once more unless the link has already asked.
-let leaving=false;
 window.addEventListener('beforeunload',e=>{
-  if(!leaving && (eqEdited || editorChanged())) e.preventDefault();
+  if(eqTimer || queue.size || sending) e.preventDefault();
 });
-el('flashLink').onclick=()=>{
-  leaving=!busy && allowDraftReset('Open the firmware page') &&
-    (!eqEdited || window.confirm('Leave this page and discard the EQ you are editing?'));
-  if(leaving) setTimeout(()=>{leaving=false;},1000);
-  return leaving;
-};
-el('quickMeters').onclick=()=>openPanel('monitor');
 function support(h) {
   const panel=el('limits');
   panel.replaceChildren(node('p','Availability depends on the connected firmware.'));
@@ -1704,7 +1439,7 @@ function support(h) {
     ['USB serial',h.usb_serial===undefined ? (current?'Unavailable on this build':'Connect to check') :
       h.usb_serial || 'None configured'],
     ['Stack usage','Check while idle in Diagnostics on supported firmware'],
-    ['EQ presets',Number.isInteger(h.genre)?'Seven temporary curves and three USER slots':'Three USER slots and bypass'],
+    ['EQ presets',Number.isInteger(h.genre)?'Seven curves on top of three USER slots':'Three USER slots and bypass'],
     ['Level matching','Local WAV or built-in reference with EQ and soundstage.']
   ]) panel.append(row(title,reason));
   if(h.filter==null) panel.append(row('DAC filters',current?'Unsupported by this firmware':'Connect to check support'));
@@ -1719,8 +1454,7 @@ function renderPlayback(h,settings){
   const state=active?active+(switching?' switching':' active')+' · Rev '+h.active_revision:'Idle';
   el('runtime').replaceChildren(
     node('span',chosen?chosen+' selected'+(settings.bypass?' · EQ bypass':''):'Read only'),
-    node('span',state),node('span',!ticket?'':savesSettings(current)?'Edits are saved when idle':'Edits last until power off'));
-  el('active').textContent=active || !chosen?state:chosen+' selected for next playback';
+    node('span',state));
 }
 function renderTiming(panel,h,stream,previous) {
   if(!stream) return;
@@ -1867,10 +1601,6 @@ function renderMeters(h,stream,previous){
     if(h.latency!=null) panel.append(
       row('Renderer delay',h.latency+' frames · '+h.latency_ms.toFixed(3)+' ms'),
       row('Limiter attacks',String(h.limiter_attacks)));
-    const saved=current.profiles['USER'+h.selected];
-    if(h.selected!==current.settings.selected || h.mode!==saved.listening.mode ||
-        rendererNames[h.renderer]!==saved.renderer.selected || h.genre!==current.health.genre || h.bypass!==!!current.settings.bypass)
-      panel.append(node('p','Device settings changed. Refresh to reload the editor.','warn'));
   } else if(r)panel.append(row('Renderer at refresh',r.rendering+' · '+r.status),row('Limiter attacks at refresh',r.limiter_attacks??'Unavailable'));
   el('sampled').textContent=(h.running?'Reported peaks':'Idle · retained meters')+' · '+new Date().toLocaleTimeString();
 }
@@ -1888,28 +1618,43 @@ el('watch').onclick=async()=>{
   let previous=null;
   const poll=async()=>{
     const mine=monitorTimer;
-    if(link!==connection || busy || !ticket) return stopWatching();
-    try {
+    if(link!==connection || !ticket) return stopWatching();
+    if(!busy) try {
       const h=await link.watchControls(true);
       if(mine===monitorTimer) {
         renderPlayback(h,h);
         renderMeters(h,h.stream,previous);
         previous=h.stream;
-        const cells=el('transport').querySelectorAll('b');
-        cells[0].textContent=h.rate?h.rate/1000+' kHz':'—';
-        cells[1].textContent=h.host_muted?'Muted':-h.host_loss/2+' dB';
+        Object.assign(current.health,{rate:h.rate,host_loss:h.host_loss,host_muted:h.host_muted});
+        renderSummary();
       }
     }catch(e){if(mine===monitorTimer) {stopWatching();issue(e.message);}}
     if(mine===monitorTimer) monitorTimer=setTimeout(poll,1000);
   };
   monitorTimer=setTimeout(poll,1);
 };
+// The DAC saves by itself. This shows how that went, and can save sooner.
+async function journalStatus(write) {
+  await settled();
+  const link=connection, before=current, status=el('journalStatus');
+  if(!link || link.sound) return;
+  const describe=j=>({saved:'Saved',pending:'Not saved yet',failed:'Saving failed',held:'Not saving by itself'})[j.state]+
+    (j.reason?' ('+j.reason+')':'')+(j.generation?' · generation '+j.generation:' · nothing saved so far');
+  lock(true);
+  status.textContent='Checking…';
+  try {
+    if(!(before.discovery.capabilities&32)) throw Error('This firmware does not save its settings.');
+    status.textContent=describe(write?await link.saveProfiles(before,()=>link===connection):await link.journal(before));
+  } catch(e) { status.textContent=e.message; } finally { lock(false); }
+}
+el('journalCheck').onclick=()=>journalStatus(false);
+el('journalSave').onclick=()=>journalStatus(true);
 async function bulkEdit(text,matching=false){
-  if(!connection || busy || !ticket) return;
+  await settled();
+  if(!connection || !ticket) return;
   const link=connection, before=current;
-  const action=matching?'Apply the estimated trims to the three profiles':text===null?'Reset all three profiles and preferences to defaults':'Restore the reviewed profiles and settings';
-  if(!allowDraftReset(action)) return;
-  if(!window.confirm(action+'? Pause and mute first. A backup will download. Interrupted restores can leave partial edits. '+changesLast(current))) return;
+  const action=matching?'Match the levels of the three profiles':text===null?'Reset all three profiles and settings to defaults':'Restore this backup';
+  if(!window.confirm(action+'? Pause the music and mute the DAC on your computer first. A backup of the current settings downloads before anything changes.')) return;
   lock(true);issue('');
   try {
     const backup=await profileBackup(await stableProfiles(link,before));
@@ -1920,14 +1665,11 @@ async function bulkEdit(text,matching=false){
     const result=await restoreOrReset(link,before,text);
     requireOK(link===connection,'Device disconnected.');
     show(result);
-    el('result').textContent='Readback confirmed for all three profiles and supported preferences. '+changesLast(current);
+    say('Done and checked.');
     el('result').scrollIntoView({block:'nearest'});
   }catch(e){
-    ticket=false;
-    el('editor').hidden=el('restore').hidden=el('defaults').hidden=true;
-    updateDestinations();
-    issue(link===connection?e.message+' Refresh to inspect any partial changes.':
-      'The DAC was disconnected. Some changes may have applied. Reconnect and check the settings.');
+    issue(link===connection?e.message:'The DAC was disconnected. Some changes may have been made. Reconnect to see them.');
+    if(link===connection) {const now=await link.snapshot(before).catch(()=>null);if(now && link===connection) show(now);}
     el('notice').scrollIntoView({block:'nearest'});
   }finally{lock(false);}
 }
@@ -1935,7 +1677,7 @@ el('restore').onclick=()=>{
   if(soundOps) return soundBulk('Restore the backup',soundOps);
   if(restoreText) bulkEdit(restoreText);
 };
-el('resetAll').onclick=()=>connection?.sound?soundBulk('Reset all three profiles and preferences to defaults',[['reset','USER1',null]]):bulkEdit(null);
+el('resetAll').onclick=()=>connection?.sound?soundBulk('Reset all three profiles and settings to defaults',[['reset','USER1',null]]):bulkEdit(null);
 
 let matchPlan=null, matchGeneration=0;
 async function presentMatch(data,pcm=null){
@@ -1945,8 +1687,9 @@ async function presentMatch(data,pcm=null){
   el('applyMatch').hidden=true;
   try {
     if(data.discovery?.sound && !data.discovery.read) throw Error(readFirst+' Matching needs the settings the DAC is using.');
-    if(data.health?.genre) throw Error('Select USER EQ before matching levels.');
-    el('estimate').textContent='Analyzing locally…';
+    if(data.health?.genre) throw Error('Choose None under EQ presets first.');
+    if(data.health?.changed) throw Error('Save or load a profile first. What is playing has changes that are not saved.');
+    el('estimate').textContent='Analyzing…';
     const plan=el('firmwareMatch').checked?await firmwareLevelPlan(data,pcm,valid):dryLevelPlan(data,pcm);
     if(!valid() || !plan) return;
     if(el('firmwareMatch').checked){
@@ -1983,7 +1726,7 @@ el('matchFile').onchange=async()=>{
   matchPlan=null;
   el('applyMatch').hidden=true;
   el('matchSource').textContent=file.name;
-  el('estimate').textContent='Analyzing locally…';
+  el('estimate').textContent='Analyzing…';
   try {
     if(file.size>10*1024*1024) throw Error('Choose a WAV excerpt up to 10 MiB.');
     const bytes=new Uint8Array(await file.arrayBuffer());
@@ -1995,11 +1738,11 @@ el('matchFile').onchange=async()=>{
 };
 el('applyMatch').onclick=async()=>{
   const before=current;
-  if(!ticket || busy || !before) return;
+  if(!ticket || !before) return;
   try {
     const plan=matchPlan;
     if(!plan) return;
-    if(connection.sound) return await soundBulk('Apply the estimated trims to the three profiles',soundTrims(before,withMatchedTrims(before,plan)));
+    if(connection.sound) return await soundBulk('Match the levels of the three profiles',soundTrims(before,withMatchedTrims(before,plan)));
     const text=await profileBackup(withMatchedTrims(before,plan));
     if(before===current && plan===matchPlan) await bulkEdit(text,true);
   }catch(e){issue(e.message);}
@@ -2027,7 +1770,7 @@ function setupArrangement(){
       return group;
     };
     const use=node('label');
-    use.append(eq,' Use editor EQ');
+    use.append(eq,' Use the equalizer above');
     card.append(node('strong',dest),field('Source profile',source),summary,field('Profile name',label),use);
     el('arrangeSlots').append(card);
     const pick=()=>{
@@ -2072,8 +1815,6 @@ function setupArrangement(){
         for(const row of rows) userSlots.forEach((slot,i)=>{
           const bank=entry.snapshot.profiles[slot];
           const option=new Option(bank.name+' · '+slot+' · '+(index+1)+' '+entry.name,String(3*index+i));
-          if(row!==rows[2] && (bank.listening.mode===4 || bank.renderer.selected==='expansive'))
-            option.disabled=true;
           row.source.add(option);
         });
       }
@@ -2108,9 +1849,9 @@ function setupArrangement(){
       if(useDraft && !draft) throw Error('Set up the equalizer above first.');
       const text=await arrangeProfiles(sources[0].snapshot,choices,start.value);
       if(serial!==generation) return;
-      if(useDraft && preview!==draft) throw Error('The EQ draft changed. Download again.');
+      if(useDraft && preview!==draft) throw Error('The equalizer changed. Download again.');
       downloadProfiles(text,'timbre-arranged.json');
-      status.textContent='Backup ready. Load it under Compare or restore a backup. To start with these profiles, then use Flash firmware and update Timbre.';
+      status.textContent='Backup ready. Open it under Compare or restore a backup to use it.';
     }catch(e){if(serial===generation) status.textContent=e.message;}
     finally{if(serial===generation) save.disabled=false;}
   };

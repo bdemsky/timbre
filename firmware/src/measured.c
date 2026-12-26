@@ -108,10 +108,14 @@ void measured_clear(struct measured *m)
     for (unsigned i = 0; i < 6; ++i)
         m->personal[i].s1 = m->personal[i].s2 = 0;
 }
+SETUP bool measured_changeable(const struct measured *m, struct measured_choice c)
+{
+    return measured_valid(c) && c.mode < M_LAB24 && m->choice.mode != M_LAB24 && c.mode &&
+           (c.mode < M_NATURAL || c.mode >= M_LAB1) && m->latency;
+}
 SETUP bool measured_change(struct measured *m, struct measured_choice c, bool speakers)
 {
-    if (!measured_valid(c) || c.mode >= M_LAB24 || m->choice.mode == M_LAB24 || !c.mode ||
-        (c.mode >= M_NATURAL && c.mode < M_LAB1) || !m->latency)
+    if (!measured_changeable(m, c))
         return false;
     if (c.trim != m->choice.trim) {
         /* Use native frames even for the half-rate room renderer.

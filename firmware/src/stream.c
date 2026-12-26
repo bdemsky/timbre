@@ -244,8 +244,8 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
     bool spatial=a->space.measured || a->crossfeed!=0 || a->space.path[a->space.active].scene.enabled;
     /* A flat profile can still reserve headroom. Keep its two rounding
      * steps but skip EQ scratch entirely when both scales are steady. */
-    bool steady=direct && !a->fade_left && !a->space.remaining;
-    bool plain=steady && !a->count && !spatial &&
+    bool steady=direct && !a->space.remaining;
+    bool plain=steady && !a->fade_left && !a->count && !spatial &&
                a->gain>=0 && a->gain<=1 && a->target>=0 && a->target<=1;
     bool headroom=a->preamp!=1;
     bool simple=plain && (!headroom || (!a->ramp && frames<=TIMBRE_EQ_SPAN &&

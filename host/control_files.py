@@ -284,7 +284,7 @@ def validate_body(doc):
             version,mode,strength,trim,*gains=params
             if (version!=1 or not 1<=mode<len(RENDERERS) or strength not in range(0,101,20)
                     or (mode==1)!=(strength==0) or ((2<=mode<=4 or mode>=15) and strength!=100)
-                    or (mode==14 and i!=3) or trim>120 or max(gains)>100):
+                    or trim>120 or max(gains)>100):
                 raise ValueError('Invalid renderer configuration')
         if (not isinstance(bank,dict) or set(bank)!=fields or
             type(bank['revision'])!=int or not 0<=bank['revision']<=0xffffffff or

@@ -9,11 +9,11 @@
 |---|---|
 | Reading and backing up a DAC from the page | Worked on a real DAC, Chrome on macOS |
 | Updating Timbre to a newer Timbre from the page | Worked on a real DAC, Chrome on macOS |
-| First installation over the original firmware from the page | **Simulated only** |
+| First installation over the original firmware from the page | Worked once on a real DAC, Chrome on macOS |
 | Going back to the original firmware from the page | **Simulated only** |
 | Windows and Linux | Not tested |
 
-All of this was on a single DAC. *Simulated* means the page's installer ran against a program that imitates the DAC, including failed writes and unplugging. It was not tried on a DAC that still had the original firmware.
+All of this was on a single DAC. *Simulated* means the page's installer ran against a program that imitates the DAC, including failed writes and unplugging.
 
 The page can only replace original firmware V1.3.0. It refuses any version it does not recognize. The backup in the steps below tells you which one you have.
 
@@ -49,11 +49,11 @@ The page saves another backup before it writes. It then replaces only the parts 
 
 ## Update
 
-On the **Flash firmware** page, choose **Update Timbre and keep my profiles** and press the same two buttons. The DAC keeps its saved settings, and your current profiles are also built into the new firmware. The browser also downloads a copy of them as `timbre-before-update.json`. If the update stops halfway, you can load that file later under **Compare, restore & manage profiles**. If you have not connected this DAC in this browser before, it also asks you to pick the Melody.
+On the **Flash firmware** page, choose **Update Timbre and keep my profiles** and press the same two buttons. The DAC keeps its saved settings, and your current profiles are also built into the new firmware. The browser also downloads a copy of them as `timbre-before-update.json`. If the update stops halfway, you can load that file later under **Compare or restore a backup**. If you have not connected this DAC in this browser before, it also asks you to pick the Melody.
 
 ## Go back to the original firmware
 
-Under **The DAC now runs**, choose **Timbre**. Then choose **Restore a backup or install a file** and select the backup you saved before you first installed Timbre. This has only been simulated, so the same risk applies. This project does not distribute FiiO firmware and cannot give you a copy. Settings saved by Timbre stay in a part of the memory that the page does not change. How the original firmware reacts to them is untested.
+Under **The DAC now runs**, choose **Timbre**. Then choose **Restore a backup or install a file** and select the backup you saved before you first installed Timbre. This has only been simulated, so the same risk applies. This project does not distribute FiiO firmware and cannot give you a copy. Settings saved by Timbre stay in a part of the memory that the page does not change. In one test, they were still there after the original firmware had run and Timbre was installed again.
 
 ## If something goes wrong
 

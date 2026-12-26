@@ -35,8 +35,15 @@ async function drive() {
     async edit(_,command,slot,value) {
       this.edits.push([command,slot,value]);
       await this.wait();
-      this.state=this.plan([[command,slot,value]]).next;
+      if(this.refuse) throw Error('Refused');
+      if(command==='loss') this.state.health.host_loss=value;
+      else this.state=this.plan([[command,slot,value]]).next;
       return this.snapshot();
+    }
+    async glance() {
+      const {health:h,settings:s,profiles}=this.state, p=profiles[playingSlot(this.state)];
+      return {selected:s.selected,revision:p.revision,rate:h.rate,host_loss:h.host_loss,host_muted:h.host_muted,genre:h.genre,
+        bypass:s.bypass,soundstage:p.renderer.selected,changed:h.changed};
     }
     async watchControls() {
       ++this.polls;
@@ -47,14 +54,22 @@ async function drive() {
   }
   const attach=async(change=()=>{})=>{
     if(connection) await detach();
-    eqEdited=false;eqLoaded=null;issue('');asked.length=0;
+    issue('');asked.length=0;
     const link=connection=new FakeLink();
     link.polls=0;
     change(link.state);
+    link.state.saved=profileCopy(link.state);
     show(await link.snapshot());
     el('refresh').hidden=false;
     return link;
   };
+  const peak=db=>({kind:'PK',hz:1000,q:1,db});
+  const button=(name,within=document)=>[...within.querySelectorAll('button')].find(b=>b.textContent===name && !b.closest('[hidden]'));
+  const line=name=>document.querySelector('.choice[aria-label="'+name+'"]') ?? [...document.querySelectorAll('.choice')].find(n=>n.firstChild.textContent.startsWith(name));
+  const mode=id=>el('soundstage').querySelector('[data-mode="'+id+'"]');
+  const profile=(n,name)=>button(name,el('slots').children[n-1]);
+  const quiet=()=>until(()=>!busy && !queue.size && !eqTimer,'hangs');
+  const lit=within=>[...within.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent).join();
   const unplug=()=>hidEvents.disconnect({device:connection.device});
   const steps=__STEPS__;
   const failed=[];
@@ -64,17 +79,179 @@ async function drive() {
   out.id='driven';out.textContent=JSON.stringify(result);document.body.append(out);
 }
 const steps=`{
+  async 'a click takes effect without questions'() {
+    const link=await attach();
+    ok(lit(el('soundstage').querySelector('.stages'))==='Off' && profile(1,'Load').disabled && profile(1,'Save').disabled,'at first');
+    mode(3).click();
+    ok(lit(el('soundstage').querySelector('.stages'))==='Normal · 30°','colored at once');
+    await quiet();
+    ok(!asked.length && link.edits.length===1 && link.edits[0].join()==='renderer,USER1,1,3,100,2,100,100,100','sent '+JSON.stringify(link.edits));
+    ok(el('slots').textContent.includes('Playing · changed') && !profile(1,'Load').disabled && !profile(1,'Save').disabled,'shown as changed');
+    profile(1,'Load').click();await quiet();
+    ok(link.state.profiles.USER1.renderer.selected==='off' && lit(el('soundstage').querySelector('.stages'))==='Off' && !el('slots').textContent.includes('changed'),'load brings the saved version back');
+  },
+  async 'save into another profile and load'() {
+    const link=await attach(s=>{s.profiles.USER3.name='PARTY';});
+    mode(11).click();await quiet();
+    profile(3,'Save').click();await quiet();
+    ok(link.state.settings.selected===3 && link.state.profiles.USER3.name==='PARTY' && link.state.profiles.USER3.renderer.selected==='panorama3d' &&
+      link.state.profiles.USER1.renderer.selected==='off','saved '+JSON.stringify(link.edits));
+    ok(el('transport').textContent.includes('PARTY') && el('slots').children[2].classList.contains('playing'),'plays the saved profile');
+    profile(1,'Load').click();await quiet();
+    ok(link.state.settings.selected===1 && lit(el('soundstage').querySelector('.stages'))==='Off' && !asked.length,'load');
+  },
+  async 'only the newest choice waits'() {
+    const link=await attach();
+    link.delay=200;
+    mode(3).click();await pause(50);
+    for(const id of [5,7,10]) mode(id).click();
+    ok(lit(el('soundstage').querySelector('.stages'))==='XL','newest colored');
+    await quiet();
+    ok(link.edits.map(e=>e[2][1]).join()==='3,10','sent '+JSON.stringify(link.edits));
+  },
+  async 'a soundstage replaces older effects'() {
+    const link=await attach(s=>{Object.assign(s.settings,{speakers:0,width:140});s.profiles.USER1.listening={mode:7,strength:80,trim_tenths:10,eq:60,depth:20,room:40};});
+    ok(el('soundstage').textContent.includes('older listening mode') && !lit(el('soundstage').querySelector('.stages')),'older effect named');
+    mode(3).click();await quiet();
+    const {settings:s,profiles}=link.state, l=profiles.USER1.listening;
+    ok(s.speakers===1 && s.width===100 && l.mode===0 && l.eq===60 && !l.room,'cleared '+JSON.stringify([s,l]));
+    ok(!el('soundstage').textContent.includes('older'),'no longer named');
+    button('Use full strength').click();await quiet();
+    ok(link.state.profiles.USER1.listening.eq===100,'EQ strength');
+  },
+  async 'the equalizer sends when it stops moving'() {
+    const link=await attach();
+    link.delay=100;
+    const gain=bandList.children[0].querySelectorAll('input')[1];
+    for(const db of [-1,-2,-3]) {gain.value=db;gain.oninput();await pause(50);}
+    ok(!link.edits.length,'sent too early');
+    await quiet();
+    const p=link.state.profiles.USER1.profile;
+    ok(link.edits.length===1 && p.eq && p.bands[0].db===-3 && lit(line('EQ')).startsWith('On'),'sent '+JSON.stringify(link.edits));
+    button('Off',line('EQ')).click();await quiet();
+    ok(!link.state.profiles.USER1.profile.eq && link.state.profiles.USER1.profile.bands.length===1 && bandList.children.length===1,'off keeps the bands');
+    button('On',line('EQ')).click();await quiet();
+    ok(link.state.profiles.USER1.profile.eq,'on again');
+    gain.value=99;gain.oninput();await pause(600);
+    ok(link.edits.length===3 && el('eqStatus').className==='error','an invalid value stays here');
+  },
+  async 'dragging a point sends on release'() {
+    const link=await attach(s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-6,bands:[peak(3)]}));
+    const svg=el('eqPlot').querySelector('svg'), point=svg.querySelector('[data-band]'), box=point.getBoundingClientRect();
+    svg.setPointerCapture=()=>{};
+    const at=(type,dy)=>(type==='pointerdown'?point:svg).dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:5,clientX:box.x+box.width/2,clientY:box.y+box.height/2+dy}));
+    at('pointerdown',0);at('pointermove',20);await pause(600);
+    ok(!link.edits.length && preview.bands[0].db<3,'sent while dragging');
+    at('pointerup',20);await quiet();
+    ok(link.edits.length===1 && link.state.profiles.USER1.profile.bands[0].db===preview.bands[0].db,'after release '+JSON.stringify(link.edits));
+  },
+  async 'the equalizer designer'() {
+    const link=await attach(), row=()=>[...bandList.children[0].querySelectorAll('input')], put=(f,v)=>{f.value=String(v);f.oninput();};
+    const [hz,gain,q,slide]=row();
+    button('High',bandList.children[0]).click();put(hz,6250);put(q,.707);put(slide,6);
+    ok(preview.bands[0].kind==='HSC' && preview.bands[0].db===6 && preview.preamp_db===-6 && autoEQText(preview)==='Preamp: -6 dB\\nFilter 1: ON HSC Fc 6250 Hz Gain 6 dB Q 0.707\\n','draft '+JSON.stringify([draftText,preview,hz.value,gain.value,q.value,slide.value,el('eqStatus').textContent]));
+    put(gain,-3);ok(preview.preamp_db===0,'no headroom needed');
+    put(el('eqGain'),-4.25);ok(preview.preamp_db===-4.5,'half dB steps');
+    await quiet();
+    ok(link.state.profiles.USER1.profile.preamp_db===-4.5 && link.state.profiles.USER1.profile.bands[0].hz===6250,'sent');
+    const sent=link.edits.length;
+    for(const [field,bad] of [[el('eqGain'),1],[hz,20.5],[q,0],[gain,''],[gain,18.01]]) {
+      const old=field.value;
+      put(field,bad);
+      ok(!preview && el('eqExport').disabled && el('setSave').disabled,'accepts '+bad);
+      put(field,old);
+    }
+    await quiet();
+    ok(link.edits.length===sent,'sent without a change');
+    el('eqImportOpen').click();el('eqText').value='bad';el('eqText').oninput();
+    ok(el('eqUse').disabled && el('eqImportStatus').className==='error','bad import');
+    el('eqExample').click();ok(!el('eqUse').disabled && preview.bands.length===1,'kept until used');
+    el('eqUse').click();await quiet();
+    ok(!el('eqImport').open && link.state.profiles.USER1.profile.bands.length===5 && !asked.length,'import plays');
+    el('eqFlat').click();await quiet();
+    ok(!link.state.profiles.USER1.profile.bands.some(b=>b.db),'flat');
+    for(let i=0;i<11;i++) el('eqAdd').click();
+    ok(bandList.children.length===10 && el('eqAdd').disabled,'ten bands');
+  },
+  async 'presets play on top of the own EQ'() {
+    const link=await attach(s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-3,bands:[peak(3)]}));
+    const own=JSON.stringify(link.state.profiles.USER1.profile), line1=()=>el('eqPlot').querySelector('path').getAttribute('d'), before=line1();
+    button('Rock').click();await quiet();
+    ok(link.state.health.genre===3 && JSON.stringify(link.state.profiles.USER1.profile)===own && line1()!==before &&
+      el('eqLegend').textContent.includes('with Rock') && !el('eqDesigner').classList.contains('unused'),'preset');
+    const gain=bandList.children[0].querySelectorAll('input')[1];
+    gain.value=2;gain.oninput();await quiet();
+    ok(link.state.health.genre===3 && link.state.profiles.USER1.profile.bands[0].db===2,'editing keeps the preset');
+    button('Off',line('EQ')).click();await quiet();
+    ok(link.state.health.genre===3 && !link.state.profiles.USER1.profile.eq && line1()!==before,'preset alone');
+    profile(1,'Load').click();await quiet();
+    ok(!link.state.health.genre && line1()===before,'load turns it off');
+    await attach(s=>{Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-6,bands:Array(8).fill(peak(1))});s.health.rate=384000;s.health.genre=3;});
+    ok(el('eqSwitch').textContent.includes('Not playing') && heard(current).bands.length===8,'no time at 384 kHz');
+    const old=await attach(s=>{Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-3,bands:[peak(3)]});s.discovery.features=1;s.health.changed=null;s.health.genre=3;});
+    ok(el('eqSwitch').textContent.includes('instead of the equalizer') && el('eqDesigner').classList.contains('unused'),'older firmware');
+    bandList.children[0].querySelectorAll('input')[1].value=1;bandList.children[0].querySelectorAll('input')[1].oninput();await quiet();
+    ok(!old.state.health.genre,'older firmware returns to the own EQ');
+  },
+  async 'the volume drops before something much louder'() {
+    const link=await attach(s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[peak(-1)]}));
+    button('Off',line('EQ')).click();await quiet();
+    ok(link.edits[0][0]==='loss' && link.edits[0][2]===120 && link.edits[1][0]==='eq' && el('result').textContent.includes('Volume lowered'),'order '+JSON.stringify(link.edits));
+    ok(!asked.length,'asked');
+  },
+  async 'a profile chosen on the DAC'() {
+    const link=await attach(s=>{s.profiles.USER2.name='NIGHT';s.profiles.USER2.renderer={...s.profiles.USER2.renderer,selected:'studio',strength:60};});
+    link.state=link.plan([['select','USER2',null]]).next;
+    await until(()=>current.settings.selected===2,'not noticed');
+    ok(el('transport').textContent.includes('NIGHT') && lit(el('soundstage')).includes('Studio,60%'),'shown '+lit(el('soundstage')));
+    link.state=link.plan([['select','USER1',null]]).next;
+    mode(3).click();await quiet();
+    ok(!link.edits.length && link.state.profiles.USER1.renderer.selected==='off' && el('result').textContent.includes('USER1 plays now'),'a change for the other profile is dropped');
+  },
+  async 'older firmware has no Save'() {
+    const link=await attach(s=>{s.discovery.features=1;s.health.changed=null;});
+    ok(!profile(1,'Save') && !el('oldFirmware').hidden && mode(14).hidden && el('version').textContent==='Older Timbre firmware','controls');
+    mode(3).click();await quiet();
+    ok(link.edits.length===1 && !el('slots').textContent.includes('changed'),'edit');
+  },
+  async 'a refused change shows what the DAC uses'() {
+    const link=await attach();
+    link.refuse=true;
+    mode(3).click();await quiet();
+    ok(el('notice').textContent==='Refused' && lit(el('soundstage').querySelector('.stages'))==='Off','state');
+    mode(1).click();
+  },
+  async 'every setting is a button or a slider'() {
+    const link=await attach();
+    for(const [name,choice,test] of [['Output range','High',s=>s.health.gain===1],['DAC filter','SLOW-LL',s=>s.health.filter===2],
+      ['Supply','Class AB',s=>s.settings.class_ab===1],['DRE','Off',s=>s.settings.dre===0],['Playback indicator','Bright',s=>s.settings.brightness===100],
+      ['Volume keys','The DAC',s=>s.settings.local_keys===1],['Volume steps','60',s=>s.settings.steps===60]]) {
+      button(choice,line(name)).click();await quiet();
+      ok(test(link.state) && lit(line(name))===choice,name);
+    }
+    for(const [name,value,test] of [['Balance',-2.5,s=>s.settings.balance===7],['Microphone gain',-6,s=>s.health.microphone.requested_gain_db===-6]]) {
+      const f=line(name).querySelector('input');
+      f.value=value;f.oninput();f.onchange();await quiet();
+      ok(test(link.state),name);
+    }
+    ok(!document.querySelector('#profiles select,#autoeq select,#stage select,#output select,#device select') && !asked.length,'a pulldown is left');
+  },
+  async 'rename'() {
+    const link=await attach(), field=el('slots').children[0].querySelector('input');
+    field.value='late 9';field.onchange();await quiet();
+    ok(link.state.profiles.USER1.name==='LATE 9' && el('transport').textContent.includes('LATE 9'),'name');
+    field.value='é';field.onchange();
+    ok(!field.validity.valid && link.edits.length===1,'refused');
+  },
   async 'an edit waits for a meter reading'() {
     const link=await attach();
     link.delay=200;
     el('watch').click();
     await until(()=>link.polls,'no polling');
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    el('eqSlot').value='USER2';previewResponse();
-    el('eqApply').click();
-    await until(()=>link.edits.length || !monitorTimer,'nothing happens');
-    await pause(1500);
-    ok(link.edits.length===1 && link.state.profiles.USER2.profile.bands.length===1,'the edit was dropped, asked '+asked.length);
+    mode(3).click();
+    await quiet();
+    ok(link.edits.length===1 && monitorTimer,'the edit was dropped');
+    el('watch').click();
   },
   async 'requests to the DAC never overlap'() {
     const link=Object.create(TimbreLink.prototype), order=[];
@@ -122,79 +299,42 @@ const steps=`{
       return a;
     };
     link.changeSpdif=enable=>usb.changeSpdif(enable);
-    const button=name=>[...document.querySelectorAll('button')].find(b=>b.textContent===name);
-    ok(document.body.textContent.includes('Digital output · Untested') && !sent.length,'label');
-    button('Turn on').click();
+    const output=name=>button(name,line('Digital output'));
+    ok(line('Digital output').textContent.includes('Untested') && !sent.length,'label');
+    output('On').click();
     await until(()=>!busy && sent.length,'nothing sent');
-    ok(on===1 && sent.join()==='0,2,0' && asked.length===1 && asked[0].includes('untested'),'on '+sent);
-    streaming=1;button('Turn off').click();
+    ok(lit(line('Digital output'))==='On' && on===1 && sent.join()==='0,2,0' && asked.length===1 && asked[0].includes('untested'),'on '+sent);
+    streaming=1;output('Off').click();
     await until(()=>!busy && sent.length>3,'no check');
     ok(on===1 && document.body.textContent.includes('Stop playback before changing the digital output.'),'refused');
-    streaming=0;button('Turn off').click();
+    streaming=0;output('Off').click();
     await until(()=>!busy && !on,'still on');
   },
-  async 'unplugged while an edit is sent'() {
+  async 'unplugged while a change is sent'() {
     const link=await attach();
     link.delay=500;
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    el('eqApply').click();
-    await until(()=>link.edits.length,'no edit');
+    mode(3).click();
+    await pause(100);
     unplug();
     await until(()=>!busy,'hangs');
     ok(el('state').textContent==='No device connected' && !el('notice').hidden,'state after unplugging');
-    ok(eqEdited && preview.bands.length===1 && !el('welcome').hidden && !el('connect').disabled,'the EQ survives');
+    ok(!queue.size && !el('welcome').hidden && !el('connect').disabled && el('live').hidden,'after unplugging');
   },
-  async 'a refresh keeps the EQ destination'() {
+  async 'a refresh keeps the focus'() {
     const link=await attach();
     link.delay=200;
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    el('eqSlot').value='USER3';el('eqSlot').onchange();
     el('refresh').focus();el('refresh').click();
+    await until(()=>busy,'no refresh');
     await until(()=>!busy,'hangs');
     ok(document.activeElement===el('refresh'),'focus after a refresh');
-    ok(eqEdited && el('eqSlot').value==='USER3','destination is '+el('eqSlot').value);
   },
   async 'a profile with its EQ off'() {
-    const band={kind:'PK',hz:1000,q:1,db:-1};
-    const link=await attach(s=>{
-      Object.assign(s.profiles.USER1.profile,{eq:true,bands:Array(10).fill(band)});
-      Object.assign(s.profiles.USER2.profile,{eq:false,bands:[band]});});
+    await attach(s=>{
+      Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:0,bands:Array(10).fill(peak(-1))});
+      Object.assign(s.profiles.USER2.profile,{eq:false,bands:[peak(-1)]});});
     ok(el('eqAdd').disabled,'ten bands');
-    loadEQ('USER2');
-    ok(!bandList.children.length && !el('eqAdd').disabled && el('eqCount').textContent==='0 / 10 bands','bands left over: '+el('eqCount').textContent);
-  },
-  async 'hidden soundstage values'() {
-    const link=await attach(s=>Object.assign(s.profiles.USER1.renderer,{selected:'studio',strength:60,direct:40,early:30,late:20}));
-    const stage=el('soundstage');
-    stage.querySelector('[data-mode="3"]').click();
-    [...stage.querySelectorAll('button')].find(b=>b.textContent.startsWith('Use ')).click();
-    await until(()=>!busy,'hangs');
-    ok(link.edits[0][2].slice(4).join()==='100,100,100','sent '+link.edits[0][2]);
-  },
-  async 'starting flat asks before it discards edits'() {
-    await attach();
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    window.confirm=()=>false;
-    el('eqFlat').click();
-    window.confirm=text=>{asked.push(text);return true;};
-    ok(preview.bands[0].db===3,'the edits are gone');
-    el('eqFlat').click();
-    ok(preview.bands[0].db===0 && asked.length===1,'not flat');
-  },
-  async 'an invalid name in a closed section'() {
-    const link=await attach();
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    el('eqRename').value='é';el('options').open=false;
-    el('eqApply').click();
-    ok(el('options').open && !link.edits.length,'the reason stays hidden');
-  },
-  async 'saving gives the focus back'() {
-    const link=await attach();
-    link.delay=200;
-    designEQ({preamp_db:-3,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
-    el('eqApply').focus();el('eqApply').click();
-    await until(()=>!busy,'hangs');
-    ok(document.activeElement===el('eqApply'),'focus is on '+document.activeElement.tagName);
+    profile(2,'Load').click();await quiet();
+    ok(bandList.children.length===1 && !el('eqAdd').disabled && lit(line('EQ')).startsWith('Off') && el('eqDesigner').classList.contains('unused'),'bands '+el('eqCount').textContent);
   },
   async 'every control has a name'() {
     await attach();
@@ -214,8 +354,8 @@ const steps=`{
     unplug();
     await until(()=>!busy,'hangs');
     ok(el('state').textContent==='No device connected' && el('notice').textContent.includes('Reconnect') && !el('connectNow').disabled,'after unplugging');
-    const next=await attach();
-    ok(!el('editor').hidden && !el('defaults').hidden && !el('autoeq').inert,'after connecting again');
+    await attach();
+    ok(!el('live').hidden && !el('live').inert && mode(3),'after connecting again');
   },
   async 'dialogs and sound mode fit'() {
     await attach();
@@ -244,15 +384,14 @@ const steps=`{
     await detach();
     ok(!el('watch').disabled && !el('stack').disabled && !el('connect').disabled,'USB controls after sound');
   },
-  async 'closing the page with edits'() {
+  async 'closing the page during a change'() {
     const asks=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
     await attach();
-    eqEdited=false;
-    ok(!asks(),'asked without edits');
-    eqEdited=true;
+    ok(!asks(),'asked without a change');
+    mode(3).click();
     ok(asks(),'closed without asking');
-    eqEdited=false;
-    await detach();
+    await quiet();
+    ok(!asks(),'asked afterwards');
   },
   async 'no sideways scrolling'() {
     await attach(s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-3,bands:Array.from({length:10},(_,i)=>({kind:'PK',hz:1000+i,q:1.234,db:-1.25}))}));

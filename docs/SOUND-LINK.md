@@ -14,7 +14,7 @@ These are all the commands there are. Every other setting needs USB.
 
 | Command | Bytes after `0xA1` |
 |---|---|
-| Select a profile, EQ on | 1, slot |
+| Load a profile | 1, slot |
 | EQ off or on | 2, 0 or 1 |
 | Dry, 30° speakers, Panorama 3D | 3, slot, 0 to 2 |
 | EQ, in up to three parts | 4, slot + 16 × part, transfer number, data. Part 0 starts with the band count and preamp. |
@@ -24,6 +24,9 @@ These are all the commands there are. Every other setting needs USB.
 | Custom scene, in up to two parts | 8, slot + 16 × part, CRC-16, data |
 | Default settings | 9, `RESET` |
 | Microphone on or off, or its gain | 10, 0 or 1, value |
+| Save what is playing as a profile | 11, slot |
+
+Slot 0 in commands 3, 4, 6 and 7 is whichever profile is playing. The page uses it for live changes, because the buttons on the DAC may have loaded another one.
 
 Command 6 is a short form of the USB edits and goes through the same code and range checks. The kinds are the USB operation numbers: 14 device preferences, 15 name, 16 shared settings, 19 older listening mode, 21 soundstage and 23 personal EQ. Kinds 14 and 16 send a bit mask of fields, then one value for each bit, for slot 1. Personal EQ leaves out trailing bands that are off. In command 4, adding 128 to the band count stores the EQ switched off.
 
@@ -31,7 +34,7 @@ A scene is the older stereo switch, the crossfeed and the 34 scene bytes. The CR
 
 | Action | Seconds, sent twice |
 |---|---|
-| Activate, bypass, one EQ on or off, microphone | 1.5 |
+| Load, save, bypass, one EQ on or off, microphone | 1.5 |
 | Any shared setting, device preference, EQ preset or reset | 1.9 |
 | Soundstage or Lab effect, older listening mode, name | 2.4 |
 | Personal EQ, both ears | up to 4.7 |
@@ -39,7 +42,7 @@ A scene is the older stereo switch, the crossfeed and the 34 scene bytes. The CR
 | EQ with 3, 7 or 10 bands | 4, 9 or 13 |
 | Restore a backup | up to about 110, less after Read from DAC |
 
-Any audio could contain these tones, so the DAC does not trust them. There is no command for volume, mute, saving to flash, firmware or USB class. An EQ is refused if its preamp does not cover its largest boost. The rest cannot make the DAC louder than the same app could by playing louder, and a change of output range keeps the level. A microphone turned off over USB cannot be turned on by sound. Every command names a final state, so the page can safely send each one twice, and a recording of a command repeats only that command.
+Any audio could contain these tones, so the DAC does not trust them. There is no command for volume, mute, writing to flash at once, firmware or USB class. An EQ is refused if its preamp does not cover its largest boost. The rest cannot make the DAC louder than the same app could by playing louder, and a change of output range keeps the level. A microphone turned off over USB cannot be turned on by sound. Every command names a final state, so the page can safely send each one twice, and a recording of a command repeats only that command.
 
 An accidental command needs the 32-bit marker, a valid length, a matching CRC-16 and a complete valid command. After an accidental marker the chance is below 1 in 10^13, and for the high output range far smaller.
 
@@ -49,7 +52,7 @@ An accidental command needs the 32-bit marker, a valid length, a matching CRC-16
 
 If no headset has been plugged in, USB offers no microphone yet. The first command 5 then makes the DAC stop its converters, as for a new sample rate, and reconnect with one. That takes about 0.6 seconds plus the time the computer or phone needs. The page waits for the new input and sends command 5 again. The interface carries silence or the answer until a headset is plugged in. The DAC does this once until power off, so a recording of the command cannot make it reconnect again and again. It ignores the request in USB class 1, during a firmware download, during a profile write over USB and when the microphone was turned off over USB.
 
-The answer is 512 bytes in 16 frames, sent three times. Each frame has a 32-bit marker, the request number, the frame number, 32 bytes of data and a CRC-16, at 2,000 bits per second: two cycles of 4 kHz for 0 and three of 6 kHz for 1. The first 488 bytes are the settings record from `firmware/src/settings.c`. The rest holds live values such as volume and sample rate. Byte 504 names the supported commands: 0 for firmware that knows only commands 1 to 5, and 1 for this list. The page greys out what older firmware lacks.
+The answer is 512 bytes in 16 frames, sent three times. Each frame has a 32-bit marker, the request number, the frame number, 32 bytes of data and a CRC-16, at 2,000 bits per second: two cycles of 4 kHz for 0 and three of 6 kHz for 1. The first 488 bytes are the settings record from `firmware/src/settings.c`. The rest holds live values such as volume and sample rate. Byte 504 names the supported commands: 0 for firmware that knows only commands 1 to 5, 1 for commands 1 to 10 without slot 0, and 2 for this list. Bytes 507 to 510 say whether the playing profile has changed since it was loaded or saved, and give the three numbers of the firmware version. The page greys out what older firmware lacks.
 
 Any app that records from the DAC at that moment hears the tones. An app that may already record could also ask, and would learn your settings but nothing else.
 

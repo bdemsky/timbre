@@ -9,7 +9,7 @@ from .omel import FILTERS, SLOTS, validate_listening
 
 GROUPS = {
     'Inspect': 'protocol open-read info read compare meters buttons stack',
-    'Profiles': 'listening-set arrange slot name eq-show eq-edit eq-target eq-load eq-reset backup restore factory-reset',
+    'Profiles': 'listening-set arrange slot store name eq-show eq-edit eq-target eq-load eq-reset backup restore factory-reset',
     'Listening': 'listen lab-list lab direction match reference speakers emulation spatial width crossfeed',
     'Playback': 'volume mute vol-steps balance filter gain supply dre',
     'Device': 'key-mode led mic spdif uac serial',

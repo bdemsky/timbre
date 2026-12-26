@@ -768,8 +768,55 @@ static void silent_tails(void)
     CHECK(!bad);
     printf("PASS: no subnormal numbers after the music stops, in any scene or room\n");
 }
+/* A preset adds three filters after the user's bands and only cuts. Its
+ * shape follows ten-band tunings within 0.75 dB, apart from the level. */
+static void preset_filters(void)
+{
+    static const uint16_t hz[10]={32,64,125,250,500,1000,2000,4000,8000,16000};
+    static const uint8_t cuts[TIMBRE_GENRES][10]={
+        {5,2,1,2,4,3,2,3,2,1}, {3,2,3,5,4,2,1,2,3,2}, {4,2,1,4,5,3,1,2,2,4}, {1,1,3,6,7,6,4,3,1,2},
+        {2,1,2,4,3,1,2,4,5,4}, {3,3,3,2,2,2,3,4,3,2}, {1,1,2,5,7,5,3,2,4,5}};
+    static struct timbre_audio a, b;
+    static const uint32_t rates[]={32000,44100,48000,88200,96000,176400,192000,352800,384000};
+    for (unsigned id=1; id<=TIMBRE_GENRES; ++id) {
+        struct timbre_profile want={.eq=true,.count=10}, preset={.genre=(uint8_t)id}, own={.eq=true,.preamp_db=-6};
+        for (unsigned i=0;i<10;++i) want.bands[i]=(struct timbre_band){hz[i],1.3f,-.5f*cuts[id-1][i],TIMBRE_PEAK};
+        double error[40], mean=0;
+        CHECK(timbre_audio_open(&a,48000,16,&want) && timbre_audio_open(&b,48000,16,&preset) && b.count==3 && b.preamp==1);
+        for (unsigned i=0;i<40;++i) {
+            double w=tan(3.14159265358979*25*pow(700,i/39.)/48000), db[2];
+            for (unsigned k=0;k<2;++k) {
+                const struct timbre_audio *v=k ? &b : &a;
+                db[k]=0;
+                for (unsigned j=0;j<v->count;++j) {
+                    const struct timbre_filter *f=&v->filters[j];
+                    double g=(double)f->c/(double)f->b, q=(1/(double)f->a-1)/g-g, x=w/g;
+                    double re=1-x*x, im=q*x;
+                    db[k]+=20*log10(hypot((double)f->dry*re+(double)f->low_mix,(double)f->dry*im+(double)f->mix*x)/hypot(re,im));
+                }
+            }
+            CHECK(db[1]<=1e-4);
+            mean+=(error[i]=db[1]-db[0])/40;
+        }
+        for (unsigned i=0;i<40;++i) CHECK(fabs(error[i]-mean)<.75);
+        for (unsigned r=0;r<sizeof rates/sizeof *rates;++r)
+            for (own.count=0;own.count<=TIMBRE_BANDS;++own.count) {
+                if (own.count) own.bands[own.count-1]=(struct timbre_band){100.f*(float)own.count,1,3,own.count%3 ? TIMBRE_PEAK : TIMBRE_LOW_SHELF};
+                bool room=rates[r]<=192000 || own.count<=7;
+                own.genre=0;
+                CHECK(timbre_audio_open(&a,rates[r],32,&own));
+                own.genre=(uint8_t)id;
+                CHECK(timbre_audio_open(&b,rates[r],32,&own) && a.count==own.count && b.count==own.count+(room ? 3 : 0));
+                CHECK(a.preamp==b.preamp && !memcmp(a.filters,b.filters,own.count*sizeof *a.filters));
+            }
+    }
+    struct timbre_profile bad={.genre=TIMBRE_GENRES+1};
+    CHECK(!timbre_audio_open(&a,48000,16,&bad));
+}
+
 int main(void)
 {
+    preset_filters();
     silent_tails();
     output_range();
     dop_tests();
