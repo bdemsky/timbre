@@ -2,7 +2,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Timbre · USB controller</title><style>__STYLE__</style>
+<title>Timbre · USB controller</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Timbre"><meta name="theme-color" content="#0b1115"><style>__STYLE__</style>
 </head>
 <body class="offline"><header><strong><svg width="33" height="32" viewBox="0 0 33 32" aria-hidden="true">
 <path d="M3 13v6m6-12v18m7-22v26m7-20v14m7-10v6" stroke="#83ecc9" stroke-width="4" stroke-linecap="round"/></svg>Timbre</strong>
@@ -26,6 +28,8 @@
 <p data-help="Control by sound">Changes are sent to the DAC as sound and take a moment. This page shows what you sent. To see what the DAC is using, read it.</p>
 <p data-help="Read from DAC"><button id="soundRead">Read from DAC</button> <button id="soundAgain" class="apply" hidden></button> <button id="soundStop" hidden>Stop sending</button></p>
 <p id="soundOld" hidden><b>This DAC has older firmware.</b> Some controls here need the newest one. Install it from a computer with Chrome or Edge.</p>
+<details id="installHint"><summary>Use this page like an app</summary>
+<p>It gets its own icon and opens without internet. On an iPhone, open this page in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>. On Android, open the Chrome menu and choose <b>Add to Home screen</b>.</p></details>
 <details><summary>Nothing changes, or music pauses?</summary>
 <ul><li>Plug the DAC into this device and choose it as the audio output.</li><li>Check that sound comes out of the DAC, and turn the device volume to at least a quarter.</li>
 <li>On an iPhone, turn silent mode off.</li>

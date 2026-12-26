@@ -61,6 +61,22 @@ To protect its memory, the DAC writes at most once a minute, and only if somethi
 
 If saved settings cause trouble, hold **+** while you plug the DAC in. It then starts with the default settings. **Reset all settings** on the page makes that permanent.
 
+## Install the page as an app
+
+You can put Timbre on your home screen. It then opens like an app, with its own icon, and works without internet. There is nothing to download from an app store. This installs the control page only. The firmware in the DAC is [a separate step](INSTALL.md) and needs a computer.
+
+**iPhone or iPad**
+
+1. Open **https://bdemsky.github.io/timbre/** in Safari.
+2. Tap **Share**, then **Add to Home Screen**. If you see **Open as Web App**, leave it on. Tap **Add**.
+3. Open Timbre from the new icon once while you are online. After that it also opens offline.
+
+**Android:** open the same address in Chrome, open the menu, and choose **Add to Home screen** or **Install app**.
+
+**Computer:** in Chrome or Edge, use the install button in the address bar.
+
+The app updates itself when you open it online. If you still see the older version, close it and open it once more. The browser may ask for the microphone again in the app. If **Read from DAC** does not work there, open the page in the browser instead. To remove the app, delete its icon as you would for any other app.
+
 ## iPhone and other browsers
 
 The page looks the same in every browser. In one without WebHID, a note at the top says so, and your changes are sent as sound. Almost everything works this way: all soundstage choices, EQ, device settings, backups and reset. Volume stays with your phone. Installing firmware and changing the USB class need a computer. Connect the DAC to the phone, keep your music playing, and tap a control. The page plays quiet tones at 17 and 18 kHz. You may hear a faint whistle.

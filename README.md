@@ -16,7 +16,7 @@ Independent firmware for the **FiiO SNOWSKY Melody** USB headphone DAC, with a c
 - **Three profiles**, each with its own EQ and soundstage. Load and save them on the page, or step through them with the buttons on the DAC.
 - **Headset microphone**, on whenever a wired headset is plugged in, with a filter of our own that is flat to 20 kHz at 48 kHz.
 - **DAC buttons** for volume, tracks and profiles. The center button on a wired headset plays, pauses and skips.
-- **Phone control.** Browsers without USB access, such as those on an iPhone, send changes to the DAC as short, quiet, high-pitched tones.
+- **Phone control.** Browsers without USB access, such as those on an iPhone, send changes to the DAC as short, quiet, high-pitched tones. You can add the page to your home screen and use it like an app, without an app store.
 - PCM playback from 44.1 to 384 kHz, and DSD64 and DSD128 over DoP. Speaker effects work up to 96 kHz.
 - **Digital output** (S/PDIF) from the 3.5 mm jack. **Untested**, and off unless you turn it on.
 
@@ -41,9 +41,9 @@ The EQ, soundstage, phone control and installer code also have automated tests t
 1. Read the [installation guide](docs/INSTALL.md). It explains the risks and how to make a backup first.
 2. Open the **[Timbre page](https://bdemsky.github.io/timbre/)** in Chrome or Edge on a computer and click **Flash firmware**.
 3. When Timbre is installed, go back to the main page and click **Connect DAC**. Import an EQ, pick a soundstage, then press **Save**.
-4. On an iPhone, plug in the DAC and open the same page in Safari.
+4. On an iPhone, plug in the DAC and open the same page in Safari. To keep it as an app that also works offline, tap **Share**, then **Add to Home Screen**. See [how to install it](docs/USAGE.md#install-the-page-as-an-app) on other devices.
 
-The [user guide](docs/USAGE.md) covers the rest. The page needs no internet once it is open, and it does not send your settings anywhere. To keep a copy, download [index.html](docs/index.html) and [flash.html](docs/flash.html) into one folder.
+The [user guide](docs/USAGE.md) covers the rest. The page needs no internet once it is open or installed as an app, and it does not send your settings anywhere. To keep a copy, download [index.html](docs/index.html) and [flash.html](docs/flash.html) into one folder.
 
 ## Limits
 

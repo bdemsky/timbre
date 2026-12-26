@@ -24,7 +24,7 @@ Needs Python 3, clang with the `wasm32` target, and `wasm-ld` or a Rust toolchai
 make web
 ```
 
-This writes `docs/index.html`, the sound controls, and `docs/flash.html`, the firmware page with the image from `release/` inside. Commit both after any change in `web/`, `firmware/src/` or `release/`. GitHub Pages serves them from `docs/`.
+This writes `docs/index.html`, the sound controls with the icons and `offline.js` that let a phone install them, and `docs/flash.html`, the firmware page with the image from `release/` inside. Commit them after any change in `web/`, `firmware/src/` or `release/`. GitHub Pages serves them from `docs/`.
 
 ## Command line tool
 

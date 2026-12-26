@@ -1857,3 +1857,4 @@ function setupArrangement(){
   };
 }
 setupArrangement();
+if(typeof location==='object' && (location.protocol==='https:' || location.hostname==='localhost')) navigator.serviceWorker?.register('offline.js').catch(()=>{});

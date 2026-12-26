@@ -48,7 +48,8 @@ def package(name,sources,needs,included):
     assert '</script' not in script.lower() and 'fetch(' not in script
     digest=b64encode(hashlib.sha256(script.encode()).digest()).decode()
     policy=("default-src 'none'; connect-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-"+digest+
-            "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+            "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"+
+            ("; manifest-src 'self'; img-src 'self'; worker-src 'self'" if name=='index.html' else ''))
     page=(ui/name).read_text().replace('<!-- SPDX-License-Identifier: Apache-2.0 -->\n','')
     page=page.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'">')
     page=page.replace('__STYLE__',(ui/'style.css').read_text()).replace('<!--client-->','<script>'+script+'</script>')
@@ -64,6 +65,8 @@ def package(name,sources,needs,included):
 common={'__LISTENING_SET__','__WASM__','__ENERGY_WASM__'}
 package('index.html',('device.js','eq.js','link.js','phone.js','help.js','app.js','sound.js','read.js'),
         common,'Included level analyzer')
+for extra in ('offline.js','manifest.webmanifest','icon-180.png','icon-512.png'):
+    shutil.copyfile(ui/extra,root/'docs'/extra)
 # Only this page carries the firmware and the code that writes it.
 package('flash.html',('device.js','eq.js','rom.js','flash-ui.js','install-ui.js'),
         common|{'__RECOVERY_SHA256__','__TIMBRE_PIN__','__TIMBRE_PROGRAM__'},'Included Timbre firmware and level analyzer')
