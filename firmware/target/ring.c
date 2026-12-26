@@ -359,7 +359,7 @@ bool spv_ring_service(struct spv_target *target, uint32_t elapsed_ticks)
     unsigned paired = ring->timing.rate <= 48000 ? 2u :
                       ring->timing.rate <= 96000 ? 4u : 8u;
     bool combine = !app_adaptive(&owner->app) && ring->timing.rate <= 192000 && playing && count &&
-        (paired < 8 || (!pcm->count && pcm->preamp == 1 &&
+        (paired < 8 || (!pcm->count &&
             (!edit || (edit->balance == 12 &&
                 edit->selected && edit->selected <= TIMBRE_SLOTS &&
                 !edit->listen[edit->selected - 1].trim_tenths)))) &&
@@ -475,7 +475,7 @@ bool spv_ring_service(struct spv_target *target, uint32_t elapsed_ticks)
                 a->crossfeed==0 && !a->space.measured && !a->space.remaining &&
                 !a->space.path[a->space.active].scene.enabled) {
                 if (a->count==10) target->load.ten += group*BLOCK_FRAMES;
-                if (!a->count && !a->eq_bypassed && a->preamp==1)
+                if (!a->count && !a->eq_bypassed)
                     target->load.plain += group*BLOCK_FRAMES;
             }
         } else {

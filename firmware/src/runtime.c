@@ -75,8 +75,6 @@ static bool timbre_start_common(struct timbre_runtime *r, enum timbre_route rout
     r->route = route;
     r->slot = slot;
     r->active_revision = selected->revision;
-    r->effective_preamp_db = selected->profile.eq ?
-                              selected->profile.preamp_db : 0;
     r->ticks_per_second = ticks;
     r->phase = 0;
     r->state = STREAMING;
@@ -183,7 +181,7 @@ struct timbre_diagnostics timbre_diagnostics(const struct timbre_runtime *r)
         d.stored_revision = r->bank.user[r->slot-1].revision;
         d.rate = a->rate;
         d.attenuation = a->attenuation;
-        d.preamp_db = r->effective_preamp_db;
+        d.boost = a->boost;
         d.eq_bypassed = a->eq_bypassed;
     }
     return d;

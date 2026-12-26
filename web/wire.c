@@ -38,31 +38,6 @@ EXPORT(valid_eq)(const byte *p) {
     return 1;
 }
 
-/* Read-only RMS analysis for the standalone controller. Each band has
- * five normalized biquad coefficients followed by two states per ear.
- * The caller retains those states between chunks of the same file. */
-__attribute__((export_name("stereo_energy")))
-double stereo_energy(const short *pcm, unsigned frames, double *bands, unsigned count)
-{
-    if (frames>8192 || count>10) return -1;
-    double energy=0;
-    for (unsigned i=0;i<frames;++i) {
-        double l=pcm[2*i], r=pcm[2*i+1];
-        for (unsigned j=0;j<count;++j) {
-            double *b=bands+9*j;
-            double x=b[0]*l+b[5], y=b[0]*r+b[7];
-            b[5]=b[1]*l-b[3]*x+b[6];
-            b[6]=b[2]*l-b[4]*x;
-            b[7]=b[1]*r-b[3]*y+b[8];
-            b[8]=b[2]*r-b[4]*y;
-            l=x;
-            r=y;
-        }
-        energy+=l*l+r*r;
-    }
-    return energy;
-}
-
 /* OMEL 28 payload only. Queries may carry a previous switch token.
  * A switch acceptance never carries one. */
 EXPORT(valid_uac)(const byte *p, unsigned current, unsigned requested) {

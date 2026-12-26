@@ -56,7 +56,6 @@
 </div>
 <div class="importGrid">
 <div id="eqDesigner">
-<div class="row"><label data-help="Preamp">Preamp (dB) <input id="eqGain" type="number" min="-60" max="0" step="0.01" required value="0"></label></div>
 <div id="eqBands"></div>
 <div class="row"><button id="eqAdd">+ Add band</button><small id="eqCount"></small></div>
 </div>
@@ -64,7 +63,7 @@
 <div id="eqPlot"></div>
 <div id="eqLegend"></div>
 <p id="eqStatus" role="status"></p>
-<p class="help" id="eqGuide">Drag a numbered point to change its frequency and gain. You hear it when you let go. The preamp lowers automatically to make room for boosts.</p>
+<p class="help" id="eqGuide">Drag a numbered point to change its frequency and gain. You hear it when you let go. The loudness stays about the same, so you hear only the change in tone.</p>
 </div></div>
 </section>
 <section id="stage"><h2 data-help="Soundstage">Soundstage</h2><div id="soundstage"></div></section>
@@ -88,8 +87,7 @@
 <p id="comparison" role="status">Nothing changes until you choose Restore.</p>
 <button id="restore" class="apply" hidden>Restore</button></details>
 <details id="match"><summary data-help="Match profile levels">Match profile levels</summary>
-<p>Compares all three profiles at 48 kHz and lowers the louder ones to match the quietest. Files stay on this device and never play.</p>
-<label><input id="firmwareMatch" type="checkbox" checked> Include soundstage and limiter</label>
+<p>The DAC already evens out equalizers. This also evens out what soundstages change: it compares all three profiles at 48 kHz and lowers the louder ones. Files stay on this device and never play.</p>
 <div class="row"><label>48 kHz stereo PCM16 WAV · up to 10 MiB<input id="matchFile" type="file" accept=".wav,audio/wav"></label>
 <button id="flatMatch">Use built-in reference</button></div>
 <p id="matchSource">Built-in reference · 48 kHz</p>

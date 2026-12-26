@@ -27,7 +27,7 @@ build/energy: host/energy_main.c host/no_device.c web/energy.c web/energy.h $(CO
 	cc $(CWARN) -O2 -Ifirmware/include host/energy_main.c host/no_device.c web/energy.c $(CORE) -lm -o $@
 
 # Tests need clang or gcc, node and Python with numpy and pytest. No DAC.
-TESTS = settings phone space measured stream runtime capture boot recovery
+TESTS = loudness settings phone space measured stream runtime capture boot recovery
 SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 build/test_%: tests/test_%.c host/no_device.c $(CORE) $(wildcard firmware/include/timbre/*.h firmware/src/*.h) | build
 	cc -std=c11 -Wall -Wextra $(SANITIZE) -Ifirmware/include $< host/no_device.c $(CORE) -lm -o $@

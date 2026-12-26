@@ -57,10 +57,10 @@ print(json.dumps(rows))
   const el=id=>fields[id]??={files:[],replaceChildren(...rows){this.rows=rows;},
     append(...rows){this.rows.push(...rows);}};
   el('match').open=true;
-  el('firmwareMatch').checked=true;
   let applied=null;
+  snapshot.discovery.timbre='0.3.0';
   const reset=Function('el','current','ticket','busy','bulkEdit','issue','row','connection',
-    src+'\nconst settled=async()=>{};\n'+script.slice(script.indexOf('let matchPlan='),script.indexOf('// Sound transport for browsers'))+'\nreturn resetMatch;')(
+    src+'\nconst settled=async()=>{}, steady=s=>s.discovery.timbre==="0.3.0";\n'+script.slice(script.indexOf('let matchPlan='),script.indexOf('// Sound transport for browsers'))+'\nreturn resetMatch;')(
       el,snapshot,true,false,async text=>{applied=text;},msg=>{throw Error(msg);},(k,v)=>[k,v],{sound:false});
   await reset();
   assert.equal(el('estimate').rows.length,3,el('estimate').textContent);
@@ -75,6 +75,24 @@ print(json.dumps(rows))
   assert(el('applyMatch').hidden);
   await el('applyMatch').onclick();
   assert.equal(applied,null);
+  // A file that arrives late or does not fit cannot leave a stale preview.
+  el('match').open=true;
+  const wav=require('./wav.js')(24000);
+  let finish;
+  el('matchFile').files=[{name:'late',size:1,arrayBuffer:()=>new Promise(r=>{finish=r;})}];
+  const request=el('matchFile').onchange();
+  el('matchFile').files=[{name:'current',size:wav.length,arrayBuffer:async()=>Uint8Array.from(wav).buffer}];
+  await el('matchFile').onchange();
+  const estimate=JSON.stringify(el('estimate').rows);
+  assert(!el('applyMatch').hidden);
+  finish(new ArrayBuffer(0));
+  await request;
+  assert.equal(JSON.stringify(el('estimate').rows),estimate);
+  assert.match(el('matchSource').textContent,/^current/);
+  el('matchFile').files=[{size:11*1024*1024,name:'too large'}];
+  await el('matchFile').onchange();
+  assert(el('applyMatch').hidden);
+  assert.match(el('estimate').textContent,/10 MiB/);
   for(const [i,data] of cases.entries()){
     const before=startupRecord(data);
     const plan=await firmwareLevelPlan(data);
@@ -102,10 +120,11 @@ print(json.dumps(rows))
   assert.deepEqual(await firmwareLevelPlan(snapshot,pcm),oracle[0]);
   const loud=await backupSnapshot(await listeningSet(parseAutoEQ(
     'Preamp: 0 dB\nFilter 1: ON LSC Fc 15000 Hz Gain 18 dB Q 1'),'USER1'));
-  // The importer automatically adds headroom. Deliberately model a
-  // manually edited profile with that headroom removed.
-  new DataView(loud.profiles.USER1.wire.buffer).setInt16(2,0,true);
-  pcm.fill(127,4000);
+  // An EQ makes room for itself. Without one the soundstage has none.
+  loud.profiles.USER1.wire[1]&=~1;
+  Object.assign(loud.profiles.USER1.renderer,{selected:'panorama3d',strength:100});
+  // Full scale, the two sides against each other
+  for(let i=4000;i<pcm.length;i+=2) pcm.set((i>>10&1)===(i>>1&1)?[255,127]:[0,128],i);
   await assert.rejects(firmwareLevelPlan(loud,pcm),/clipped|limiter/);
   console.log('PASS: embedded DSP and Python trim parity for '+cases.length+' sets, bounds, cancellation and clipping');
 }

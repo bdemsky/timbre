@@ -161,7 +161,7 @@ static void shared_correction(unsigned rate)
         case 2: changed.bands[4].hz+=1; break;
         case 3: changed.bands[8].shape=TIMBRE_HIGH_SHELF; break;
         case 4: changed.count--; break;
-        default: changed.preamp_db-=1; break;
+        default: changed.genre=2; break;
         }
         a=control;
         CHECK(timbre_eq_fade(&a,&changed) && a.fade_left==rate/50);
@@ -180,21 +180,25 @@ static void eq_transition(unsigned rate)
     CHECK(timbre_audio_open(&a, rate, 16, &p));
     a.space.measured = true;
     measured_open(&a.space.path[0].binaural, rate, preset(M_DRY), true, 12);
-    a.gain = 1;
-    p.preamp_db = -6;
+    /* A constant input. The shelf lowers it, the rest of the EQ does not. */
+    CHECK(timbre_volume(&a, TIMBRE_MOST_BOOST, false));
+    while (a.ramp) timbre_gain_step(&a);
+    p.count = 1;
+    p.bands[0] = (struct timbre_band){400, .7f, -6, TIMBRE_LOW_SHELF};
     CHECK(timbre_eq_fade(&a, &p) && !timbre_eq_fade(&a, &p));
     int32_t previous = INT32_MAX;
-    for (unsigned i = 0; i < rate / 50 + 100; ++i) {
+    for (unsigned i = 0; i < rate / 5; ++i) {
         const uint8_t x[] = {0, 32, 0, 32};
         CHECK(timbre_enqueue(&a, x, sizeof x));
         struct timbre_frame frame = timbre_render(&a);
         if (i >= a.space.path[0].binaural.latency) {
-            CHECK(frame.left == frame.right && frame.left <= previous + 0LL &&
-                  frame.left > 260000000);
+            CHECK(frame.left == frame.right && frame.left > 0);
+            CHECK(previous == INT32_MAX || abs(frame.left - previous) < 200000);
             previous = frame.left;
         }
     }
-    CHECK(!a.fade_left && previous < 270000000);
+    double want = 0x20000000 * pow(10, -.3) * a.preamp * a.gain;
+    CHECK(!a.fade_left && fabs(previous / want - 1) < .001);
     CHECK(timbre_eq_fade(&a, &p));
     timbre_flush(&a);
     CHECK(!a.fade_left);
@@ -213,14 +217,14 @@ static void eq_transition_span(unsigned rate)
     a.space.measured = true;
     measured_open(&a.space.path[0].binaural, rate, preset(M_3D), true, 12);
     a.gain = a.target = .5f;
+    a.attenuation = 12;
     a.muted = false;
     a.head = TIMBRE_QUEUE - 5;
     uint32_t seed = 7;
     ref = a;
     unsigned blended = 0;
     for (unsigned change = 0; change < 12; ++change) {
-        p.genre = (uint8_t)(change % (TIMBRE_GENRES + 1));
-        p.preamp_db = change % 3 ? -8 : -3;
+        p.genre = (uint8_t)((change + 1) % (TIMBRE_GENRES + 1));
         if (change == 5) p.count = 3;
         if (change == 8) p.count = 10;
         CHECK(timbre_eq_fade(&a, &p) && timbre_eq_fade(&ref, &p));
@@ -252,9 +256,9 @@ static void eq_transition_span(unsigned rate)
     unsigned steps = 1;
     while (!timbre_eq_prepare(&a, &p)) {
         CHECK(timbre_eq_preparing(&a) && a.count == control.count && a.preamp == control.preamp);
-        CHECK(!memcmp(a.filters, control.filters, sizeof a.filters) && ++steps < 20);
+        CHECK(!memcmp(a.filters, control.filters, sizeof a.filters) && ++steps < 30);
     }
-    CHECK(steps == 2 + p.count + (p.genre ? TIMBRE_GENRE_BANDS : 0) && !timbre_eq_preparing(&a));
+    CHECK(steps == 2 + 2 * (p.count + (p.genre ? TIMBRE_GENRE_BANDS : 0)) && !timbre_eq_preparing(&a));
     CHECK(timbre_eq_fade(&a, &(struct timbre_profile){.eq = true}) && a.fade_left);
     timbre_flush(&a);
     CHECK(!a.fade_left);

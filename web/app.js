@@ -73,6 +73,8 @@ function renderSummary() {
     const cell=node('div');
     cell.append(node('label',name),node('b',value));
     if(name==='Profile' && h.changed) cell.append(node('small','changed, not saved'));
+    if(name==='Volume' && h.volume_top_db>0 && !h.host_muted && h.host_loss<=2*h.volume_top_db)
+      cell.append(node('small','at maximum for this EQ'));
     return cell;
   }));
 }
@@ -354,11 +356,19 @@ function heard(s,p=s.profiles['USER'+s.settings.selected].profile) {
 // Above 192 kHz the DAC has time for ten filters. The user's come first.
 const crowded=(s,p)=>s.health.rate>192000 && layers(s) && p.eq && p.bands.filter(b=>b.db).length>7;
 const layers=s=>!(s.discovery.features<2) && s.health.changed!=null;
-// How much louder ordinary music plays after a change, in dB. Only the EQ,
-// preamp and trims count. Every soundstage has roughly the same loudness.
+// From 0.3 on the DAC keeps the loudness the same with any EQ and preset.
+// Without a version the page has not read the DAC and expects a current one.
+function steady(state) {
+  const {timbre,sound}=state.discovery, [major,minor]=(timbre || '').split('.').map(Number);
+  return timbre?major>0 || minor>=3:!!sound && !(state.discovery.features<2);
+}
+// How much louder ordinary music plays after a change, in dB. Only trims
+// count, and with older firmware the EQ and its preamp. Every soundstage has
+// roughly the same loudness.
 function louder(state,ops) {
   const level=s=>{
     const r=s.profiles['USER'+s.settings.selected], p=r.profile, trim=r[trimOwner(r)].trim_tenths/10;
+    if(steady(state)) return -trim;
     const curve=eqCurves([heard(s)],48000)[0].filter(([hz])=>hz>=60 && hz<=8000);
     return 10*Math.log10(curve.reduce((n,[,db])=>n+10**(db/10),0)/curve.length)-trim;
   };
@@ -792,8 +802,8 @@ setInterval(async()=>{
       if(link===connection) show(next);
       return void pump();
     }
-    if(g.rate===h.rate && g.host_loss===h.host_loss && g.host_muted===h.host_muted) return;
-    Object.assign(h,{rate:g.rate,host_loss:g.host_loss,host_muted:g.host_muted});
+    if(g.rate===h.rate && g.host_loss===h.host_loss && g.host_muted===h.host_muted && g.volume_top_db===h.volume_top_db) return;
+    Object.assign(h,{rate:g.rate,volume_top_db:g.volume_top_db,host_loss:g.host_loss,host_muted:g.host_muted});
     renderSummary();
     sync();
   } catch(e) {
@@ -1246,7 +1256,7 @@ function showImport(message=''){
       validateEQ(encodeEQ(new Uint8Array(102),profile));
       preview=profile;
       const count=profile.bands.length;
-      status.textContent=count+' band'+(count===1?'':'s')+' · '+profile.preamp_db+' dB preamp in use';
+      status.textContent=count+' band'+(count===1?'':'s')+(!current || steady(current)?'':' · '+profile.preamp_db+' dB preamp in use');
     } else status.textContent='Add a band or import AutoEQ.';
   }catch(e){status.className='error';status.textContent=e.message;}
   previewResponse();
@@ -1255,7 +1265,9 @@ function populateEQ(text,error=''){
   draftText=text;
   showImport(error);
 }
-// Every edit passes through the same parser as imported AutoEQ text.
+// Every edit passes through the same parser as imported AutoEQ text. Only
+// firmware before 0.3 uses the preamp. The parser lowers it to fit the bands.
+let preampAsked=0;
 const bandList=el('eqBands');
 function changedBand(){
   const rows=[...bandList.children];
@@ -1263,7 +1275,7 @@ function changedBand(){
   el('eqCount').textContent=rows.length+' / 10 bands';
   let text;
   try {
-    text=autoEQText({eq:true,preamp_db:el('eqGain').valueAsNumber,bands:rows.map((row,i)=>{
+    text=autoEQText({eq:true,preamp_db:preampAsked,bands:rows.map((row,i)=>{
       row.number.textContent=String(i+1).padStart(2,'0');
       row.setAttribute('aria-label','Band '+(i+1));
       return row.read();
@@ -1331,12 +1343,11 @@ function insertBand(b){
 }
 const flatBand=()=>({kind:'PK',hz:1000,db:0,q:1});
 function designEQ({preamp_db=0,bands=[]}={}){
-  el('eqGain').value=preamp_db;
+  preampAsked=preamp_db;
   bandList.replaceChildren();
   for(const b of bands.length?bands:[flatBand()]) insertBand(b);
   changedBand();
 }
-el('eqGain').oninput=changedBand;
 el('eqAdd').onclick=()=>{
   if(bandList.childElementCount>=10) return;
   const hz=insertBand(flatBand());
@@ -1365,8 +1376,8 @@ function setImport(text,error='',ideal=null){
   try {
     if(error) throw Error(error);
     if(!text.trim()) return void(status.textContent='');
-    const {bands,preamp_db}=parseAutoEQ(text);
-    status.textContent=bands.length+' filter'+(bands.length===1?'':'s')+' · '+preamp_db+' dB preamp with headroom correction';
+    const {bands}=parseAutoEQ(text);
+    status.textContent=bands.length+' filter'+(bands.length===1?'':'s');
     el('eqUse').disabled=false;
   } catch(e){status.className='error';status.textContent=e.message;}
 }
@@ -1552,7 +1563,7 @@ function renderMeters(h,stream,previous){
     panel.append(line);
   }
   panel.append(row('Headroom',h.headroom_db==null?'—':h.headroom_db.toFixed(1)+' dB'),
-    row('Active preamp',h.active_slot?h.effective_preamp_db+' dB':'—'),
+    row('Loudest volume for this EQ',h.active_slot && h.volume_top_db!=null?-h.volume_top_db+' dB':'—'),
     row('EQ',!h.active_slot?'Idle':h.eq_bypassed?'Bypassed at this rate':h.live_dsp?
       h.live_dsp.bands+' loaded '+(h.live_dsp.bands===1?'band':'bands'):h.genre?genreNames[h.genre]:'See active profile'),
     row('Clips / underruns',h.clipped+' / '+h.underruns),
@@ -1625,7 +1636,7 @@ el('watch').onclick=async()=>{
         renderPlayback(h,h);
         renderMeters(h,h.stream,previous);
         previous=h.stream;
-        Object.assign(current.health,{rate:h.rate,host_loss:h.host_loss,host_muted:h.host_muted});
+        Object.assign(current.health,{rate:h.rate,volume_top_db:h.volume_top_db,host_loss:h.host_loss,host_muted:h.host_muted});
         renderSummary();
       }
     }catch(e){if(mine===monitorTimer) {stopWatching();issue(e.message);}}
@@ -1690,15 +1701,14 @@ async function presentMatch(data,pcm=null){
     if(data.health?.genre) throw Error('Choose None under EQ presets first.');
     if(data.health?.changed) throw Error('Save or load a profile first. What is playing has changes that are not saved.');
     el('estimate').textContent='Analyzing…';
-    const plan=el('firmwareMatch').checked?await firmwareLevelPlan(data,pcm,valid):dryLevelPlan(data,pcm);
+    if(!steady(data)) throw Error('Install the newest firmware first.');
+    const plan=await firmwareLevelPlan(data,pcm,valid);
     if(!valid() || !plan) return;
-    if(el('firmwareMatch').checked){
-      el('estimate').replaceChildren(...userSlots.map((key,i)=>{
-        const b=data.profiles[key], old=b[trimOwner(b)].trim_tenths;
-        const name=b.name===key?key:key+' · '+b.name;
-        return row(name,(-old/10)+' dB'+(old===plan[i]?' · unchanged':' → '+(-plan[i]/10)+' dB'));
-      }));
-    }else el('estimate').textContent=plan.map((t,i)=>'USER'+(i+1)+' '+(-t/10)+' dB').join(' · ');
+    el('estimate').replaceChildren(...userSlots.map((key,i)=>{
+      const b=data.profiles[key], old=b[trimOwner(b)].trim_tenths;
+      const name=b.name===key?key:key+' · '+b.name;
+      return row(name,(-old/10)+' dB'+(old===plan[i]?' · unchanged':' → '+(-plan[i]/10)+' dB'));
+    }));
     if(plan.every((t,i)=>{const b=data.profiles[userSlots[i]];return t===b[trimOwner(b)].trim_tenths;}))
       el('estimate').append(' Already matched');
     else {
@@ -1717,7 +1727,6 @@ function resetMatch(){
 }
 el('flatMatch').onclick=resetMatch;
 el('match').ontoggle=resetMatch;
-el('firmwareMatch').onchange=()=>el('matchFile').onchange();
 el('matchFile').onchange=async()=>{
   const field=el('matchFile'), file=field.files[0], before=current;
   if(!file || !before || !ticket) return resetMatch();

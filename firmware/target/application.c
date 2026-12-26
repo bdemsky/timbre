@@ -248,7 +248,6 @@ static bool apply_editor(struct application *a)
             ++r->audio.space.switches;
             r->slot = slot;
             r->active_revision = s->revision;
-            r->effective_preamp_db = active.eq ? active.preamp_db : 0;
             editor->refresh = false;
             return true;
         }
@@ -277,7 +276,6 @@ static bool apply_editor(struct application *a)
         r->audio.malformed = malformed;
         r->slot = slot;
         r->active_revision = s->revision;
-        r->effective_preamp_db = active.eq ? active.preamp_db : 0;
         a->staged = false;
         editor->refresh = false;
     }

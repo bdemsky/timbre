@@ -84,11 +84,11 @@ static void pcm(void)
         CHECK(timbre_commit(&r.bank,1,0,&guard));
         CHECK(timbre_start(&r,COAX,1,hz,32,1000,NULL,NULL));
         struct timbre_diagnostics d=timbre_diagnostics(&r);
-        CHECK(d.preamp_db==-12 && d.eq_bypassed==(i!=0));
+        CHECK(!d.boost && d.eq_bypassed==(i!=0));
         timbre_disconnect(&r);
         struct timbre_frame out={0};
         for (unsigned j=0;j<=hz/200;++j) out=sample(100000000,-100000000);
-        CHECK(abs(out.left-25118864)<128 && abs(out.right+25118864)<128);
+        CHECK(abs(out.left-100000000)<128 && abs(out.right+100000000)<128);
     }
     uint8_t packet[TIMBRE_QUEUE*8] = {0};
     for (unsigned bits = 16; bits <= 32; bits += 8) {
@@ -261,7 +261,7 @@ static void coefficient_reference(void)
             struct timbre_filter f = a.filters[0];
             CHECK(fabs(f.a-1/d) < 1e-6 && fabs(f.b-g/d) < 1e-6);
             CHECK(fabs(f.c-g*g/d) < 1e-6 && fabs(f.mix/(k*(A*A-1))-1) < 1e-5);
-            CHECK(fabs(a.preamp / pow(10,p.preamp_db/20.0)-1) < 0.000005);
+            CHECK(a.preamp<=1 && a.boost<=TIMBRE_MOST_BOOST);
             for (unsigned shape=1;shape<=2;++shape) {
                 p.bands[0].shape=(enum timbre_shape)shape;
                 CHECK(timbre_audio_open(&a,rates[i],32,&p) && a.count==1);
@@ -298,7 +298,7 @@ static void dsp(void)
                     out += (double)f.left*f.left;
                 }
             }
-            CHECK(fabs(10*log10(out/in)-db) < 0.01);
+            CHECK(fabs(10*log10(out/in)-20*log10(a.preamp)-db) < 0.01);
         }
     }
     p = (struct timbre_profile){ .spatial=true, .crossfeed=0.25f };
@@ -313,6 +313,7 @@ static void dsp(void)
         p.bands[j] = (struct timbre_band){20,20,18,TIMBRE_PEAK};
     CHECK(timbre_audio_open(&a, 384000, 32, &p));
     CHECK(timbre_volume(&a, 0, false));
+    a.preamp = 1; /* Overload it on purpose. The DAC leaves enough room. */
     for (unsigned i = 0; i < 384000; ++i)
         (void)sample((int32_t)(1e9*sin(125.66370614359*i/384000)),0);
     CHECK(a.clipped && !a.fault);

@@ -10,13 +10,16 @@ enum { TIMBRE_START_LOSS = 80 }; /* -40 dB digital, independent of analog gain *
 enum { TIMBRE_BANDS = 10, TIMBRE_SLOTS = 3 };
 /* An EQ preset adds its own filters after the user's bands. */
 enum { TIMBRE_GENRES = 7, TIMBRE_GENRE_BANDS = 3, TIMBRE_FILTERS = TIMBRE_BANDS + TIMBRE_GENRE_BANDS };
+/* Points where the effect of an EQ on loudness is measured. */
+enum { TIMBRE_LEVELS = TIMBRE_FILTERS + 42, TIMBRE_MOST_BOOST = 40 /* half dB */ };
 enum { TIMBRE_QUEUE = 1024 };
 enum timbre_shape { TIMBRE_PEAK, TIMBRE_LOW_SHELF, TIMBRE_HIGH_SHELF };
 struct timbre_band { float hz, q, db; enum timbre_shape shape; };
 struct timbre_profile {
     unsigned count;
     struct timbre_band bands[TIMBRE_BANDS];
-    float preamp_db, crossfeed;
+    float preamp_db; /* Kept for older pages. The DAC works out its own. */
+    float crossfeed;
     bool eq, spatial;
     uint8_t genre; /* Preset on top of the bands, 0 for none. Never stored in a bank. */
     struct timbre_scene scene;
@@ -43,6 +46,7 @@ struct timbre_audio {
     bool correction_valid;
     unsigned fade_left;
     float previous_preamp;
+    float fade_ratio; /* gain of the fading EQ over that of the next */
     unsigned head, used, bytes, count, ramp, attenuation;
     uint32_t rate, underruns, overruns, clipped, malformed;
     float preamp, crossfeed, gain, target, gain_slope;
@@ -50,8 +54,9 @@ struct timbre_audio {
     struct { float base, linear, quadratic, cubic, reverse; unsigned length; } envelope;
     bool muted, eq_bypassed, fault;
     uint8_t leading_peaks; /* Active prefix, after zero-gain removal. */
+    uint8_t boost; /* Half dB of volume loss that the EQ takes back. */
     /* The next equalizer, designed one filter at a time into outgoing. */
-    struct { uint8_t step, count, leading_peaks; bool ready, bypassed; float preamp; } plan;
+    struct { uint8_t step, bands, count, leading_peaks, boost; bool ready, bypassed; float preamp; } plan;
     struct timbre_space space;
     struct timbre_frame queue[TIMBRE_QUEUE];
     struct timbre_filter filters[TIMBRE_FILTERS];
@@ -60,10 +65,12 @@ struct timbre_audio {
     struct {
         struct timbre_band bands[TIMBRE_BANDS];
         unsigned count;
-        float preamp_db;
         bool enabled;
         uint8_t genre;
     } correction;
+    /* Used while designing: warped band centers, and the power response there,
+     * at fixed frequencies, close to half the rate and at zero. */
+    struct { float center[TIMBRE_FILTERS], power[TIMBRE_LEVELS]; } level;
 };
 bool timbre_audio_open(struct timbre_audio *a, uint32_t rate, unsigned bits,
                        const struct timbre_profile *profile);

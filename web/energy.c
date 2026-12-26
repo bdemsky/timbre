@@ -27,6 +27,7 @@ static bool owned(void *context, unsigned bank)
 }
 
 /* Analyze the selected slot from the same validated record used at boot.
+ * Leave room for the boost of the EQ, as at normal volumes.
  * Classic trim is applied by the caller. Measured trim precedes the limiter. */
 int energy_begin(void)
 {
@@ -45,7 +46,7 @@ int energy_begin(void)
     struct timbre_profile active=r->bank.user[i].profile;
     timbre_effective(&e,settings.slot,&active);
     struct timbre_audio *a=&r->audio;
-    if (!timbre_audio_open(a,48000,16,&active) || !timbre_volume(a,0,false))
+    if (!timbre_audio_open(a,48000,16,&active) || !timbre_volume(a,TIMBRE_MOST_BOOST,false))
         return 2;
     struct measured_choice c=e.bank[i];
     struct measured *m=&a->space.path[0].binaural;

@@ -986,8 +986,8 @@ static bool close_ports(struct spv_target *t)
 }
 
 /* Loss of one side in half dB: the volume, and what the PCM path would take
- * off in software for the EQ, the slot and the balance. EQ and room effects
- * themselves need PCM. Rounds towards quieter. */
+ * off in software for the slot and the balance. EQ and room effects need PCM.
+ * An EQ keeps the loudness, so its preamp does not count. Rounds towards quieter. */
 #ifdef __riscv
 __attribute__((noinline, section(".text.converter_setup")))
 #endif
@@ -998,8 +998,6 @@ static unsigned dsd_loss(struct spv_target *t, unsigned chip)
     if (a->usb.live.mute)
         return 255;
     unsigned tenths = 0;
-    if (a->runtime.effective_preamp_db < 0)
-        tenths = (unsigned)(-10 * a->runtime.effective_preamp_db + 0.99f);
     if (e && e->selected && e->selected <= TIMBRE_SLOTS)
         tenths += e->listen[e->selected - 1].trim_tenths;
     if (e && (chip ? e->balance > 12 : e->balance < 12))

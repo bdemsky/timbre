@@ -242,15 +242,11 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
         return true;
     }
     bool spatial=a->space.measured || a->crossfeed!=0 || a->space.path[a->space.active].scene.enabled;
-    /* A flat profile can still reserve headroom. Keep its two rounding
-     * steps but skip EQ scratch entirely when both scales are steady. */
     bool steady=direct && !a->space.remaining;
-    bool plain=steady && !a->fade_left && !a->count && !spatial &&
-               a->gain>=0 && a->gain<=1 && a->target>=0 && a->target<=1;
-    bool headroom=a->preamp!=1;
-    bool simple=plain && (!headroom || (!a->ramp && frames<=TIMBRE_EQ_SPAN &&
-                a->preamp>0 && a->preamp<1 && a->gain>0 && a->target>0));
-    if (steady && !simple && frames<=TIMBRE_EQ_SPAN && (a->count || headroom || spatial)) {
+    /* Without filters the preamp is one. */
+    bool simple=steady && !a->fade_left && !a->count && !spatial &&
+                a->gain>=0 && a->gain<=1 && a->target>=0 && a->target<=1;
+    if (steady && !simple && frames<=TIMBRE_EQ_SPAN && (a->count || spatial)) {
         /* The last gain step clears the filters before its sample.
          * Process the audible prefix as a block and consume the muted
          * suffix without reintroducing history into a cleared filter. */
@@ -289,7 +285,7 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
          * order of magnitudes. Scale the two maxima once instead of
          * rescanning the output for the editor. Split at queue wrap. */
         if (!a->ramp && gain>0) {
-            uint32_t q = headroom || gain==1 ? 0 : (uint32_t)(gain*0x1p32f);
+            uint32_t q = gain==1 ? 0 : (uint32_t)(gain*0x1p32f);
             struct extrema extrema={0};
             unsigned remaining=frames;
             do {
@@ -299,18 +295,7 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
                 const struct timbre_frame *end=src+n;
                 head=(head+n)%TIMBRE_QUEUE;
                 remaining-=n;
-                if (headroom) {
-                    /* A preamp strictly below unity maps even rounded
-                     * +2^31 inside int32. The omitted normalization is an
-                     * exact exponent shift at all supported gains. */
-                    const float preamp=a->preamp;
-                    do {
-                        struct timbre_frame f=*src++;
-                        observe(&extrema,f);
-                        float x=(float)f.left*preamp, y=(float)f.right*preamp;
-                        *out++=(struct timbre_frame){(int32_t)(x*gain),(int32_t)(y*gain)};
-                    } while (src!=end);
-                } else if (gain==1) {
+                if (gain==1) {
                     do {
                         struct timbre_frame f=*src++;
                         observe(&extrema,f);
@@ -328,11 +313,7 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
             if ((uint32_t)extrema.max_l>left) left=(uint32_t)extrema.max_l;
             if ((uint32_t)extrema.max_r>right) right=(uint32_t)extrema.max_r;
             peak=left>right ? left : right;
-            if (headroom && meter) {
-                meter->left=(uint32_t)(((float)left*a->preamp)*gain);
-                meter->right=(uint32_t)(((float)right*a->preamp)*gain);
-                meter->valid=true;
-            } else if (meter) {
+            if (meter) {
                 meter->left=gain==1 ? left : (uint32_t)pcm_magnitude(left,q);
                 meter->right=gain==1 ? right : (uint32_t)pcm_magnitude(right,q);
                 meter->valid=true;
@@ -358,7 +339,6 @@ bool timbre_interval(struct timbre_pipe *p, uint32_t epoch, struct timbre_frame 
             out[i] = f;
         }
         float sample_peak = (float)peak*0x1p-31f;
-        if (headroom) sample_peak*=a->preamp;
         if (sample_peak > a->space.peak) a->space.peak = sample_peak;
         a->head = head;
         a->used -= frames;

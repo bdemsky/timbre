@@ -400,7 +400,12 @@ static enum profile_status command(struct timbre_profiles *s, struct timbre_runt
         put(out + 38, d.clipped);
         put(out + 42, d.underruns);
         put(out + 46, d.overruns);
-        put(out + 50, (uint32_t)(-100.0f * d.preamp_db + 0.5f));
+        /* The host volume from which this EQ gets no louder, in 0.01 dB below
+         * the top. The flag tells it from the preamp of older firmware. */
+        int top = (int)d.boost;
+        if (s->editor && s->editor->loss)
+            top += (int)*s->editor->loss - (int)timbre_loss(s->editor, *s->editor->loss);
+        put(out + 50, 0x10000u | 50u * (unsigned)(top > 0 ? top : 0));
         /* Keep the original authoring and read-only reports byte exact. */
         if (s->editor) live_dsp(r,s->editor,out+56);
         return PROFILE_OK;

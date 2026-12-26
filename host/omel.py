@@ -196,7 +196,7 @@ class Client:
                     active_revision=number(a,30),rate=number(a,34),eq_bypassed=bool(a[28]),
                     live_dsp=live_dsp(a),
                     mute=bool(a[29]),quiet=bool(a[55]),loss_db=a[54]/2,
-                    effective_preamp_db=-number(a,50)/100,clipped=number(a,38),
+                    volume_top_db=(number(a,50)&0xffff)/100 if number(a,50)>>16==1 else None,clipped=number(a,38),
                     underruns=number(a,42),overruns=number(a,46))
 
     def read(self,slot,extended=False):

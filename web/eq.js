@@ -227,30 +227,6 @@ function parseAutoEQ(text) {
 const modeLabels=['Off','Dry','Natural','Wide','Expansive','Studio','Room','Panorama',
   'Deep','Front','XL','Panorama 3D','Direct 15°','Direct 30°','Direct 75°'];
 
-// Uniform-frequency integration of |H|² estimates relative white-input RMS.
-// The current trims are included so matching can only lower the other slots.
-function dryLevelPlan(snapshot,pcm=null){
-  const s=snapshot.settings;
-  if(s.width!==100 || s.balance!==12 || s.crossfeed || s.bypass || s.reference || s.spatial)
-    throw Error('Center balance, use 100% width and disable global effects and bypass.');
-  const slots=['USER1','USER2','USER3'].map(k=>snapshot.profiles[k]);
-  const levels=slots.map(({profile:p,listening:l,renderer:r})=>{
-    if(r.selected!=='off' || l.eq!==100 || l.mode>1 || (!l.mode && (l.depth || l.room || p.scene || p.spatial)) || p.crossfeed)
-      throw Error('Use Off or Dry in all slots with 100% EQ strength and no renderer or spatial scene.');
-    if(pcm) return wavLevel(p,pcm)-l.trim_tenths/10;
-    const curve=eqMagnitude(p.bands,48000);
-    let energy=0;
-    for(let i=0;i<65536;i++) energy+=curve((i+.5)*24000/65536)**2;
-    return (p.eq?10*Math.log10(energy/65536)+p.preamp_db:0)-l.trim_tenths/10;
-  });
-  const floor=Math.min(...levels);
-  return slots.map((slot,i)=>{
-    const n=slot.listening.trim_tenths+Math.floor(10*(levels[i]-floor)+1e-8);
-    if(!Number.isInteger(n) || n<0 || n>120) throw Error('Required attenuation exceeds 12 dB.');
-    return n;
-  });
-}
-
 // RIFF chunks are length-prefixed and padded to even offsets. Reject
 // ambiguous streams before placing any bytes in the analysis scratch area.
 function stereoWav(bytes){
@@ -276,28 +252,6 @@ function stereoWav(bytes){
   }
   check(pcm);
   return pcm;
-}
-
-function wavLevel(profile,pcm){
-  const filters=profile.eq?profile.bands:[];
-  const coefficients=new Float64Array(memory.buffer,4096,90);
-  coefficients.fill(0);
-  filters.forEach((band,i)=>{
-    // Bilinear substitution s=(1-z^-1)/(g*(1+z^-1)) in the curve model.
-    const {g,k,dry,mix,low}=bandShape(band,48000);
-    const d=1+k*g+g*g, h=(dry+low)*g*g, v=(dry*k+mix)*g;
-    coefficients.set([(dry+v+h)/d,2*(h-dry)/d,(dry-v+h)/d,
-                      2*(g*g-1)/d,(1-k*g+g*g)/d],9*i);
-  });
-  const chunk=new Uint8Array(memory.buffer,8192,32768);
-  let energy=0;
-  for(let i=0;i<pcm.length;i+=chunk.length){
-    const block=pcm.subarray(i,i+chunk.length);
-    chunk.set(block);
-    energy+=wasm.stereo_energy(8192,block.length/4,4096,filters.length);
-  }
-  if(!Number.isFinite(energy) || energy<=0) throw Error('Use a non-silent reference.');
-  return 10*Math.log10(energy/(pcm.length/2)/32768**2)+(profile.eq?profile.preamp_db:0);
 }
 
 // The firmware analyzer is a distinct local module. It has no imports,

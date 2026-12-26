@@ -24,7 +24,7 @@ struct timbre_health {
 struct timbre_kept {
     uint8_t wire[PROFILE_BYTES], name[8], listen[6], bank[7], tuning[24];
 };
-enum { VERSION_MAJOR = 0, VERSION_MINOR = 2, VERSION_PATCH = 2 };
+enum { VERSION_MAJOR = 0, VERSION_MINOR = 3, VERSION_PATCH = 0 };
 struct timbre_editor {
     const struct timbre_health *health;
     const struct timbre_storage *storage;

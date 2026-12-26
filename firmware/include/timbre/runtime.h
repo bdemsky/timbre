@@ -22,7 +22,6 @@ struct timbre_runtime {
     struct timbre_dac_report report;
     unsigned slot, phase, ticks_per_second;
     uint32_t active_revision;
-    float effective_preamp_db;
     bool mic;
 };
 struct timbre_diagnostics {
@@ -31,7 +30,7 @@ struct timbre_diagnostics {
     unsigned slot, queued, attenuation;
     uint32_t active_revision, stored_revision, rate;
     uint32_t underruns, overruns, malformed, clipped;
-    float preamp_db;
+    unsigned boost; /* half dB */
     bool muted, eq_bypassed, mic;
 };
 struct timbre_output {

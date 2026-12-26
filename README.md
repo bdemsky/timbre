@@ -11,7 +11,7 @@ Independent firmware for the **FiiO SNOWSKY Melody** USB headphone DAC, with a c
 
 ## What you get
 
-- **Equalizer** with up to 10 bands. Drag points on a curve, type numbers, or import an AutoEQ file for your headphones. Presets such as Jazz and Rock play on top of it.
+- **Equalizer** with up to 10 bands. Drag points on a curve, type numbers, or import an AutoEQ file for your headphones. Presets such as Jazz and Rock play on top of it. The DAC keeps the loudness the same with any EQ or preset, so you compare the tone and not the volume.
 - **Soundstage** effects that make headphones sound wider, or more like speakers in front of you.
 - **Three profiles**, each with its own EQ and soundstage. Load and save them on the page, or step through them with the buttons on the DAC.
 - **Headset microphone**, on whenever a wired headset is plugged in, with a filter of our own that is flat to 20 kHz at 48 kHz.

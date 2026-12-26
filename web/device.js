@@ -324,6 +324,9 @@ function liveDSP(d){
   return {bands,measured:measured?rendererNames[mode]:null,scene:!!(flags&2),crossfeed:!!(flags&4),
     eq_transition:!!(flags&8),spatial_transition:!!(flags&16),gain_ramp:!!(flags&32),pending:!!(flags&64)};
 }
+// How far below the top of the volume this EQ stops getting louder. Null from
+// firmware before 0.3, which reported the preamp here.
+const volumeTop=d=>word(d,50)>>>16===1?(word(d,50)&0xffff)/100:null;
 function decodeMeterPages(d,m){
   const peaks=[30,34].map(i=>word(m,i));
   requireOK(peaks.every(x=>x<=0x80000000) && d[27]<=3 && d[28]<=1 && m[47]<=1 && m[48]<=1,
@@ -331,7 +334,7 @@ function decodeMeterPages(d,m){
   const db=peaks.map(x=>x?20*Math.log10(x/2**31):null);
   return {peaks_dbfs:db,headroom_db:peaks.some(Boolean)?-Math.max(...db.map(v=>v??-Infinity)):null,
     malformed:word(m,38),crossfades:word(m,42),route:m[46],active_slot:d[27],rate:word(d,34),
-    eq_bypassed:!!d[28],effective_preamp_db:-word(d,50)/100,frames:word(m,26),clipped:word(d,38),
+    eq_bypassed:!!d[28],volume_top_db:volumeTop(d),frames:word(m,26),clipped:word(d,38),
     live_dsp:liveDSP(d),pending:!!m[48],running:!!m[47],underruns:word(d,42),overruns:word(d,46)};
 }
 function canRequestROM(h,d) {
@@ -629,7 +632,7 @@ class TimbreLink {
       const s=await this.ask(6), rev=word(s,20), prefs=await this.ask(13,1,rev), g=await this.ask(16,1,rev);
       const selected=prefs[26], revision=selected===1?rev:word(await this.ask(6,selected),20);
       const r=await this.ask(21,selected,revision), kept=await this.keep(null,rev);
-      return {selected,revision,rate:word(s,34),host_loss:prefs[27],host_muted:!!prefs[28],genre:readGenre(g),
+      return {selected,revision,rate:word(s,34),volume_top_db:volumeTop(s),host_loss:prefs[27],host_muted:!!prefs[28],genre:readGenre(g),
         bypass:g[33],soundstage:rendererNames[r[27]],changed:kept?.changed ?? null};
     })();
     this.watching=reading.catch(()=>{});

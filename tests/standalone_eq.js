@@ -5,8 +5,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
-const {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves,dryLevelPlan} = Function(fs.readFileSync('web/eq.js','utf8')+
-  '\nreturn {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves,dryLevelPlan};')();
+const {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves} = Function(fs.readFileSync('web/eq.js','utf8')+
+  '\nreturn {parseAutoEQ,decodeEQ,encodeEQ,encodeProfile,eqCurves};')();
 { // Ten bands of a profile and three of a preset
   const code=fs.readFileSync('docs/index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1].split('const el = id')[0];
   const live=Function(code+'\nreturn liveDSP;')(), report=new Uint8Array(64);
@@ -95,20 +95,6 @@ for (const rate of [44100,48000,88200,96000,176400,192000,352800,384000]) {
 }
 console.log('PASS: modeled peak, shelf and bypass overlays at eight rates');
 
-const dry={
-  settings:{width:100,balance:12},
-  profiles:Object.fromEntries([0,-4,-6].map((db,i)=>['USER'+(i+1),{
-    profile:{eq:true,bands:[],preamp_db:db},renderer:{selected:'off'},
-    listening:{mode:1,trim_tenths:i*5,eq:100}
-  }]))
-};
-assert.deepEqual(dryLevelPlan(dry),[70,30,10]);
-dry.profiles.USER1.listening.trim_tenths=120;
-assert.deepEqual(dryLevelPlan(dry),[120,80,60]);
-dry.profiles.USER3.renderer.selected='lab01';
-assert.throws(()=>dryLevelPlan(dry));
-console.log('PASS: 48 kHz dry matching never raises level and excludes measured renderers');
-
 const scenes=JSON.parse(execFileSync('python3',['-c',`
 import json,subprocess
 from host import scene,profiles
@@ -136,79 +122,15 @@ console.log('PASS: full-bank encoding matches all eight scene presets, matched a
 
 {
   const script=fs.readFileSync('docs/index.html','utf8').split('<script>')[1].split('</script>')[0];
-  const src=script.split('const el = id')[0];
-  const {stereoWav,wavLevel,plan}=Function(src+'\nreturn {stereoWav,wavLevel,plan:dryLevelPlan};')();
-  // A numeric impulse at the end of a WASM chunk must carry its tail into
-  // the next chunk. Compare with integrated power from the frequency model.
-  const frames=48001, wav=Buffer.alloc(54+frames*4);
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length-8,4);
-  wav.write('WAVEJUNK',8); wav.writeUInt32LE(1,16);
-  wav.write('fmt ',22); wav.writeUInt32LE(16,26);
-  wav.writeUInt16LE(1,30); wav.writeUInt16LE(2,32);
-  wav.writeUInt32LE(48000,34); wav.writeUInt32LE(192000,38);
-  wav.writeUInt16LE(4,42); wav.writeUInt16LE(16,44);
-  wav.write('data',46); wav.writeUInt32LE(frames*4,50);
-  const banks=structuredClone(dry);
-  banks.profiles.USER3.renderer.selected='off';
-  banks.profiles.USER1.listening.trim_tenths=0;
-  assert.throws(()=>plan(banks,stereoWav(wav)),/silent/);
-  wav.writeInt16LE(-32768,54+8191*4+2);
-  const pcm=stereoWav(wav);
-  const flat=banks.profiles.USER1.profile;
-  const level=wavLevel(flat,pcm);
-  assert(Math.abs(level+10*Math.log10(2*frames))<1e-9);
-  assert.deepEqual(plan(banks,pcm),[70,30,10]);
-  for(const kind of ['PK','HSC','LSC']){
-    const prof={...flat,bands:[{kind,hz:2500,q:1.5,db:12}]};
-    const response=Function(src+'\nreturn eqMagnitude;')()(prof.bands,48000);
-    let energy=0;
-    for(let i=0;i<65536;i++) energy+=response((i+.5)*24000/65536)**2;
-    assert(Math.abs(wavLevel(prof,pcm)-level-10*Math.log10(energy/65536))<1e-7);
-  }
+  const {stereoWav}=Function(script.split('const el = id')[0]+'\nreturn {stereoWav};')();
+  const wav=require('./wav.js')(4801);
+  assert.equal(stereoWav(wav).length,4801*4);
   for(const i of [0,4,8,16,22,26,30,32,34,38,42,44,46,50]){
     const bad=Buffer.from(wav);
     bad[i]^=1;
     assert.throws(()=>stereoWav(bad),/intact/);
   }
-  // Halfway through a preview, a failed replacement must invalidate Apply.
-  const ui={};
-  const el=id=>ui[id]??=( {files:[]} );
-  const start=script.indexOf('let matchPlan=');
-  const end=script.indexOf("el('applyMatch').onclick",start);
-  const init=Function('el','current','ticket',src+'\n'+script.slice(start,end)+'\nreturn resetMatch;');
-  el('match').open=true;
-  const reset=init(el,banks,true);
-  reset();
-  assert.equal(ui.applyMatch.hidden,false);
-  ui.matchFile.files=[{size:11*1024*1024,name:'too large'}];
-  ui.matchFile.onchange();
-  assert.equal(ui.applyMatch.hidden,true);
-  assert.match(ui.estimate.textContent,/10 MiB/);
-  const fractional=structuredClone(banks);
-  fractional.profiles.USER1.profile.preamp_db=-.04;
-  const trims=plan(fractional,pcm);
-  assert.deepEqual(trims,[69,30,10]);
-  trims.forEach((t,i)=>fractional.profiles['USER'+(i+1)].listening.trim_tenths=t);
-  assert.deepEqual(plan(fractional,pcm),trims);
-  fractional.profiles.USER1.listening.mode=0;
-  fractional.profiles.USER1.listening.room=50;
-  assert.throws(()=>plan(fractional,pcm),/Dry/);
-  (async()=>{
-    let finish;
-    ui.matchFile.files=[{name:'late',size:1,arrayBuffer:()=>new Promise(r=>{finish=r;})}];
-    const request=ui.matchFile.onchange();
-    ui.matchFile.files=[{name:'current',size:wav.length,arrayBuffer:async()=>Uint8Array.from(wav).buffer}];
-    await ui.matchFile.onchange();
-    assert.equal(ui.applyMatch.hidden,false);
-    const estimate=ui.estimate.textContent;
-    assert.equal(estimate,'USER1 -7 dB · USER2 -3 dB · USER3 -1 dB');
-    finish(new ArrayBuffer(0));
-    await request;
-    assert.equal(ui.estimate.textContent,estimate);
-    assert.match(ui.matchSource.textContent,/^current/);
-    console.log('PASS: late WAV reads cannot replace the current trim preview');
-  })().catch(e=>{console.error(e);process.exitCode=1;});
-  console.log('PASS: WAV chunk bounds, impulse energy, both shelves, peak EQ, stereo trims and invalidation');
+  console.log('PASS: WAV chunk bounds');
 }
 
 // The fit of two headphone corrections agrees with the Python tool.

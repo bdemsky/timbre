@@ -18,10 +18,14 @@ The DAC follows the volume of your computer or phone. If your device sets none, 
 
 ## Equalizer
 
-- **Edit:** drag a numbered point on the curve to change its frequency and gain, or type the numbers. You hear the change when you let go. You can use up to 10 bands. The preamp lowers automatically to make room for boosts.
+- **Edit:** drag a numbered point on the curve to change its frequency and gain, or type the numbers. You hear the change when you let go. You can use up to 10 bands.
 - **Import AutoEQ:** open or paste a parametric EQ file for your headphones from [AutoEQ](https://github.com/jaakkopasanen/AutoEq).
 - **Off** plays the music without your bands. They stay, so you can switch back and forth to compare.
-- **EQ presets** such as Jazz or Rock play on top of your own EQ, so a headphone correction keeps working. The line in the graph shows both together. Presets only lower parts of the sound, so they play a little quieter. Loading a profile turns the preset off. Above 192 kHz a preset plays only if your EQ has seven bands or fewer.
+- **EQ presets** such as Jazz or Rock play on top of your own EQ, so a headphone correction keeps working. The line in the graph shows both together. Loading a profile turns the preset off. Above 192 kHz a preset plays only if your EQ has seven bands or fewer.
+
+**Loudness stays the same.** The DAC works out how much an EQ or preset changes the loudness of typical music and corrects it. Profiles, presets and **Off** then play about equally loud, so you can compare the tone and not the volume. A single song can still differ by a decibel or so. You need no preamp, and the DAC ignores the one in an AutoEQ file.
+
+Boosts need room, so near full volume an EQ stops getting louder. How early depends on the EQ: about 3 to 4 dB below the top for a preset, often 8 dB for a headphone correction. The page then shows **at maximum for this EQ** under the volume. If you need more, set **Output range** to **High**.
 
 One EQ works at every sample rate.
 
@@ -122,7 +126,7 @@ You can turn the light off on the page. It is also off while the computer sleeps
 
 Timbre plays DSD64 and DSD128 sent as DoP. In your music player, choose DoP and exclusive or bit-perfect output for the DAC. If anything else changes the sound on its way, such as a volume slider in the player, DSD cannot be recognized and you hear quiet noise instead.
 
-The DAC switches to DSD by itself, which takes about a second. Volume, mute, balance and the headroom of your profile still apply. EQ and soundstage do not, because they need PCM. To use them, let your player convert DSD to PCM.
+The DAC switches to DSD by itself, which takes about a second. Volume, mute and balance still apply. EQ and soundstage do not, because they need PCM. To use them, let your player convert DSD to PCM.
 
 DSD256 and native DSD without DoP are not supported.
 

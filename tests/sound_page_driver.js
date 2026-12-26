@@ -229,7 +229,7 @@ window.AudioContext=class {
     sent.push({name:'Several clicks',frames:all,state:await connection.snapshot(),contexts:1,asked:0});
     await start();await press('Reset',el('resetAll'));
     // Much louder asks first, since sound cannot lower the volume.
-    const loud=s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[{kind:'PK',hz:1000,q:1,db:3}]});
+    const loud=s=>{s.discovery.timbre='0.2.2';Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[{kind:'PK',hz:1000,q:1,db:3}]});};
     await start('USER1',loud);
     window.confirm=text=>{asked.push(text);return false;};
     frames=null;asked.length=0;button('Off',line('EQ')).click();await until(()=>!busy,'loud');

@@ -196,95 +196,6 @@ static void fast_serial(void)
     memset(&runtime,0,sizeof runtime);
 }
 
-/* A flat EQ can still reserve headroom. Preserve both binary32 rounding
- * steps (preamp, then host volume), including at the signed PCM limits. */
-static void flat_spans(void)
-{
-    static struct timbre_audio ref;
-    const unsigned rates[]={44100,48000,88200,96000,176400,192000,352800,384000};
-    const float losses[]={-0.1f,-9,-60};
-    uint32_t seed=42;
-    unsigned checked=0;
-    for (unsigned r=0;r<8;++r) for (unsigned p=0;p<3;++p) {
-        struct timbre_profile eq={.eq=true,.preamp_db=losses[p],.count=1,
-                                  .bands={{1000,1,0,TIMBRE_PEAK}}};
-        struct timbre_audio *a=&runtime.audio;
-        CHECK(timbre_audio_open(a,rates[r],32,&eq) && !a->count && a->preamp<1);
-        runtime.state=STREAMING;
-        runtime.route=ISOLATED_SERIAL;
-        struct timbre_pipe pipe={.epoch=1,.runtime=&runtime,.max_packet=392,.prefill=12,.primed=true};
-        a->head=TIMBRE_QUEUE-1;
-        ref=*a;
-        for (unsigned pass=0;pass<480;++pass) {
-            unsigned n=1+pass%48;
-            unsigned loss=pass<160?37:0;
-            bool mute=pass>=260 && pass<360;
-            CHECK(timbre_volume(&ref,loss,mute));
-            for (unsigned j=0;j<n;++j) {
-                seed=1664525u*seed+1013904223u;
-                unsigned k=(a->head+j)%TIMBRE_QUEUE;
-                a->queue[k]=ref.queue[k]=(struct timbre_frame){
-                    j?(int32_t)seed:INT32_MIN,j?(int32_t)~seed:INT32_MAX};
-            }
-            a->used=ref.used=n;
-            struct timbre_peaks meter;
-            CHECK(timbre_interval(&pipe,1,block,n,loss,mute,&meter));
-            if (pass==150 || pass==255 || pass==470) CHECK(meter.valid);
-            for (unsigned j=0;j<n;++j) {
-                struct timbre_frame f=timbre_render(&ref);
-                CHECK(f.left==block[j].left && f.right==block[j].right);
-            }
-            if (meter.valid) {
-                uint32_t peak[2]={0};
-                for (unsigned j=0;j<n;++j) {
-                    uint32_t x=(uint32_t)llabs(block[j].left), y=(uint32_t)llabs(block[j].right);
-                    if (peak[0]<x) peak[0]=x;
-                    if (peak[1]<y) peak[1]=y;
-                }
-                CHECK(meter.left==peak[0] && meter.right==peak[1]);
-            }
-            CHECK(!a->used && a->head==ref.head && !a->fault && a->gain==ref.gain);
-            CHECK(a->ramp==ref.ramp && a->space.peak==ref.space.peak && !a->clipped);
-        }
-        /* Sweep all volume steps without a ramp. Exercise asymmetric
-         * extrema, arbitrary queue splits, optional meters and a peak
-         * inherited from the previous interval. */
-        for (unsigned loss=0;loss<=254;++loss) {
-            unsigned n=1+loss%48;
-            CHECK(timbre_volume(a,loss,false));
-            while (a->ramp) timbre_gain_step(a);
-            a->head=TIMBRE_QUEUE-1-loss%n;
-            a->used=n;
-            a->space.peak=loss%3 ? 0 : .5f;
-            for (unsigned i=0;i<n;++i) {
-                seed=1664525u*seed+1013904223u;
-                int32_t l=(int32_t)seed;
-                seed=1664525u*seed+1013904223u;
-                int32_t r=(int32_t)seed;
-                if (loss%4==0) l=INT32_MIN;
-                if (loss%4==1) r=INT32_MAX;
-                a->queue[(a->head+i)%TIMBRE_QUEUE]=(struct timbre_frame){l,r};
-            }
-            ref=*a;
-            struct timbre_peaks meter={0};
-            CHECK(timbre_interval(&pipe,1,block,n,loss,false,loss%5 ? &meter : NULL));
-            uint32_t left=0,right=0;
-            for (unsigned i=0;i<n;++i) {
-                struct timbre_frame f=timbre_render(&ref);
-                CHECK(f.left==block[i].left && f.right==block[i].right);
-                uint32_t x=(uint32_t)llabs(f.left),y=(uint32_t)llabs(f.right);
-                if (x>left) left=x;
-                if (y>right) right=y;
-                ++checked;
-            }
-            if (loss%5) CHECK(meter.valid && meter.left==left && meter.right==right);
-            CHECK(a->space.peak==ref.space.peak && a->head==ref.head && !a->used && !a->clipped);
-        }
-    }
-    printf("PASS: %u steady preamp frames across all attenuation steps\n",checked);
-    memset(&runtime,0,sizeof runtime);
-}
-
 static void spatial_spans(void)
 {
     static struct timbre_audio ref;
@@ -782,7 +693,7 @@ static void preset_filters(void)
         struct timbre_profile want={.eq=true,.count=10}, preset={.genre=(uint8_t)id}, own={.eq=true,.preamp_db=-6};
         for (unsigned i=0;i<10;++i) want.bands[i]=(struct timbre_band){hz[i],1.3f,-.5f*cuts[id-1][i],TIMBRE_PEAK};
         double error[40], mean=0;
-        CHECK(timbre_audio_open(&a,48000,16,&want) && timbre_audio_open(&b,48000,16,&preset) && b.count==3 && b.preamp==1);
+        CHECK(timbre_audio_open(&a,48000,16,&want) && timbre_audio_open(&b,48000,16,&preset) && b.count==3 && b.preamp<1 && b.boost);
         for (unsigned i=0;i<40;++i) {
             double w=tan(3.14159265358979*25*pow(700,i/39.)/48000), db[2];
             for (unsigned k=0;k<2;++k) {
@@ -807,7 +718,7 @@ static void preset_filters(void)
                 CHECK(timbre_audio_open(&a,rates[r],32,&own));
                 own.genre=(uint8_t)id;
                 CHECK(timbre_audio_open(&b,rates[r],32,&own) && a.count==own.count && b.count==own.count+(room ? 3 : 0));
-                CHECK(a.preamp==b.preamp && !memcmp(a.filters,b.filters,own.count*sizeof *a.filters));
+                CHECK(!memcmp(a.filters,b.filters,own.count*sizeof *a.filters));
             }
     }
     struct timbre_profile bad={.genre=TIMBRE_GENRES+1};
@@ -821,7 +732,6 @@ int main(void)
     output_range();
     dop_tests();
     mute_boundary();
-    flat_spans();
     paired_equivalence();
     peak_prefix();
     eq_spans();

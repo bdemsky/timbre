@@ -151,11 +151,10 @@ const steps=`{
     button('High',bandList.children[0]).click();put(hz,6250);put(q,.707);put(slide,6);
     ok(preview.bands[0].kind==='HSC' && preview.bands[0].db===6 && preview.preamp_db===-6 && autoEQText(preview)==='Preamp: -6 dB\\nFilter 1: ON HSC Fc 6250 Hz Gain 6 dB Q 0.707\\n','draft '+JSON.stringify([draftText,preview,hz.value,gain.value,q.value,slide.value,el('eqStatus').textContent]));
     put(gain,-3);ok(preview.preamp_db===0,'no headroom needed');
-    put(el('eqGain'),-4.25);ok(preview.preamp_db===-4.5,'half dB steps');
     await quiet();
-    ok(link.state.profiles.USER1.profile.preamp_db===-4.5 && link.state.profiles.USER1.profile.bands[0].hz===6250,'sent');
+    ok(link.state.profiles.USER1.profile.bands[0].hz===6250,'sent');
     const sent=link.edits.length;
-    for(const [field,bad] of [[el('eqGain'),1],[hz,20.5],[q,0],[gain,''],[gain,18.01]]) {
+    for(const [field,bad] of [[hz,20.5],[q,0],[gain,''],[gain,18.01]]) {
       const old=field.value;
       put(field,bad);
       ok(!preview && el('eqExport').disabled && el('setSave').disabled,'accepts '+bad);
@@ -193,8 +192,17 @@ const steps=`{
     bandList.children[0].querySelectorAll('input')[1].value=1;bandList.children[0].querySelectorAll('input')[1].oninput();await quiet();
     ok(!old.state.health.genre,'older firmware returns to the own EQ');
   },
-  async 'the volume drops before something much louder'() {
-    const link=await attach(s=>Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[peak(-1)]}));
+  async 'the DAC keeps the loudness'() {
+    const link=await attach(s=>{Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[peak(-1)]});s.discovery.timbre='0.3.0';
+      Object.assign(s.health,{host_loss:14,host_muted:false,volume_top_db:8});});
+    ok(el('transport').textContent.includes('at maximum for this EQ') && !el('eqStatus').textContent.includes('preamp'),'limit '+el('transport').textContent);
+    button('Off',line('EQ')).click();await quiet();
+    ok(link.edits.length===1 && link.edits[0][0]==='eq','no volume change '+JSON.stringify(link.edits));
+    await attach(s=>{s.discovery.timbre='0.3.0';Object.assign(s.health,{host_loss:18,host_muted:false,volume_top_db:8});});
+    ok(!el('transport').textContent.includes('at maximum'),'below the limit');
+  },
+  async 'older firmware: the volume drops before something much louder'() {
+    const link=await attach(s=>{Object.assign(s.profiles.USER1.profile,{eq:true,preamp_db:-20,bands:[peak(-1)]});s.discovery.timbre='0.2.2';});
     button('Off',line('EQ')).click();await quiet();
     ok(link.edits[0][0]==='loss' && link.edits[0][2]===120 && link.edits[1][0]==='eq' && el('result').textContent.includes('Volume lowered'),'order '+JSON.stringify(link.edits));
     ok(!asked.length,'asked');
